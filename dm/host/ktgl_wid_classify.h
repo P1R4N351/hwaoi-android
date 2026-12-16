@@ -575,6 +575,33 @@ static inline uint8_t ktgl_scan_owner_sl(const void *sl, const KtglAddrBounds *b
 }
 
 #ifdef KTGL_AOI_CALLOUT
+/* The escort status card reuses boss-bar artwork beside its portrait. World
+ * health bars use a different source hierarchy and keep their usual route. */
+static inline int ktgl_aoi_objective_health(const uint8_t *leaf, const KtglAddrBounds *b) {
+    char name[96];
+    if (!ktgl_snap_name(leaf, b, name, sizeof name)
+            || (strcmp(name, "PIC_gauge_hp_boss_unit") && strcmp(name, "PIC_gauge_hp_boss_unit_base"))) return 0;
+    uint8_t snap[KTGL_PANE_MIN_SIZE];
+    const void *parent = ktgl_snap_ptr(leaf, KTGL_PANE_OFF_PARENT);
+    if (!ktgl_snap_pane(parent, b, snap) || !ktgl_snap_name(snap, b, name, sizeof name)
+            || strcmp(name, "NULL_hp")) return 0;
+    const void *kids[KTGL_MAX_CHILDREN];
+    unsigned n = ktgl_snap_children(snap, b, kids);
+    int portrait = 0;
+    for (unsigned i = 0; i < n; ++i) {
+        if (ktgl_pane_name(kids[i], b, name, sizeof name) && !strcmp(name, "PIC_ext_face_still")) {
+            portrait = 1;
+            break;
+        }
+    }
+    if (!portrait) return 0;
+    const void *count = ktgl_snap_ptr(snap, KTGL_PANE_OFF_PARENT);
+    if (!ktgl_snap_pane(count, b, snap) || !ktgl_snap_name(snap, b, name, sizeof name)
+            || strcmp(name, "NULL_count")) return 0;
+    return ktgl_pane_name(ktgl_snap_ptr(snap, KTGL_PANE_OFF_PARENT), b, name, sizeof name)
+        && !strcmp(name, "NULL_all_inout");
+}
+
 /* The combat currency strip has a total and icon under the same content pane.
  * Match the observed backing and increment panes only within that structure. */
 static inline int ktgl_aoi_currency(const uint8_t *leaf, const KtglAddrBounds *b) {
@@ -692,6 +719,9 @@ static inline uint8_t ktgl_classify_pane_snap(
             || (pane_sl != root_sl && ktgl_root_sl_has_menu(pane_sl, b))) {
         return KTGL_WID_MENU;
     }
+#ifdef KTGL_AOI_CALLOUT
+    if (top_pri == KTGL_WID_WORLD_MARKER && ktgl_aoi_objective_health(snap0, b)) return KTGL_WID_OBJECTIVE;
+#endif
     if (top_pri) return top_pri;
 #ifdef KTGL_AOI_CALLOUT
     if (ktgl_aoi_currency(snap0, b)) return KTGL_WID_CURRENCY;

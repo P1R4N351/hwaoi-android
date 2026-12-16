@@ -1118,7 +1118,25 @@ static void test_currency_strip(void) {
     assert(ktgl_classify_pane(&icon, &g_tb) == KTGL_WID_MENU);
 }
 
+static void test_captain_objective_bar(void) {
+    SynPane panel, count, hp, portrait, bar, base, world;
+    syn_init(&panel, "NULL_all_inout", NULL, NULL);
+    syn_init(&count, "NULL_count", &panel, &panel);
+    syn_init(&hp, "NULL_hp", &count, &panel);
+    syn_init(&portrait, "PIC_ext_face_still", &hp, &panel);
+    syn_init(&bar, "PIC_gauge_hp_boss_unit", &hp, &panel);
+    syn_init(&base, "PIC_gauge_hp_boss_unit_base", &hp, &panel);
+    assert(ktgl_classify_pane(&bar, &g_tb) == KTGL_WID_WORLD_MARKER);
+    syn_add_child(&hp, &portrait);
+    assert(ktgl_classify_pane(&bar, &g_tb) == KTGL_WID_OBJECTIVE);
+    assert(ktgl_classify_pane(&base, &g_tb) == KTGL_WID_OBJECTIVE);
+    syn_init(&world, "NULL_gauge_unit", NULL, NULL);
+    syn_init(&bar, "PIC_btl_gauge_hp_boss_unit", &world, NULL);
+    assert(ktgl_classify_pane(&bar, &g_tb) == KTGL_WID_WORLD_MARKER);
+}
+
 int main(void) {
+    test_captain_objective_bar();
     test_currency_strip();
     test_pickup_notification_ancestry();
     test_map_callout();
