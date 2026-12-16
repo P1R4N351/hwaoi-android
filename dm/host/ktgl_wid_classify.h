@@ -575,6 +575,50 @@ static inline uint8_t ktgl_scan_owner_sl(const void *sl, const KtglAddrBounds *b
 }
 
 #ifdef KTGL_AOI_CALLOUT
+/* The combat currency strip has a total and icon under the same content pane.
+ * Match the observed backing and increment panes only within that structure. */
+static inline int ktgl_aoi_currency(const uint8_t *leaf, const KtglAddrBounds *b) {
+    char name[96];
+    if (!ktgl_snap_name(leaf, b, name, sizeof name)) return 0;
+    int content = !strcmp(name, "TEXT32_num_rupee") || !strcmp(name, "PIC_icon_rupee_win");
+    int plus = !strcmp(name, "TEXT26_num_plus") || !strcmp(name, "TEXT26_text_plus");
+    int base = !strcmp(name, "PIC_cmn_parts") || !strcmp(name, "PIC_cmn_win_base_have_item");
+    int decide = !strcmp(name, "PIC_cmn_parts_decide") || !strcmp(name, "PIC_cmn_win_base_have_item_decide");
+    if (!content && !plus && !base && !decide) return 0;
+    uint8_t snap[KTGL_PANE_MIN_SIZE], curr[KTGL_PANE_MIN_SIZE];
+    const void *parent = ktgl_snap_ptr(leaf, KTGL_PANE_OFF_PARENT);
+    if (!ktgl_snap_pane(parent, b, snap) || !ktgl_snap_name(snap, b, name, sizeof name)) return 0;
+    if (plus) {
+        if (strcmp(name, "NULL_plus")) return 0;
+        parent = ktgl_snap_ptr(snap, KTGL_PANE_OFF_PARENT);
+        if (!ktgl_snap_pane(parent, b, snap) || !ktgl_snap_name(snap, b, name, sizeof name)) return 0;
+    }
+    const char *expected = (content || plus) ? "NULL_content_posi" : decide ? "NULL_base_decide" : "NULL_base";
+    if (strcmp(name, expected)) return 0;
+    const void *root = ktgl_snap_ptr(snap, KTGL_PANE_OFF_PARENT);
+    if (content || plus) memcpy(curr, snap, sizeof curr);
+    if (!ktgl_snap_pane(root, b, snap) || !ktgl_snap_name(snap, b, name, sizeof name)
+            || strcmp(name, "NULL_inout")) return 0;
+    const void *kids[KTGL_MAX_CHILDREN];
+    if (!(content || plus)) {
+        unsigned n = ktgl_snap_children(snap, b, kids);
+        unsigned i = 0;
+        for (; i < n; ++i) {
+            if (ktgl_snap_pane(kids[i], b, curr) && ktgl_snap_name(curr, b, name, sizeof name)
+                    && !strcmp(name, "NULL_content_posi")) break;
+        }
+        if (i == n) return 0;
+    }
+    unsigned n = ktgl_snap_children(curr, b, kids);
+    int total = 0, icon = 0;
+    for (unsigned i = 0; i < n; ++i) {
+        if (!ktgl_pane_name(kids[i], b, name, sizeof name)) continue;
+        total |= !strcmp(name, "TEXT32_num_rupee");
+        icon |= !strcmp(name, "PIC_icon_rupee_win");
+    }
+    return total && icon;
+}
+
 /* Generic WIN_base and message strings occur in unrelated menus. Require
  * the captured message subtree with both a text child and a connector. */
 static inline uint8_t ktgl_aoi_callout(const uint8_t *leaf, const KtglAddrBounds *b) {
@@ -650,6 +694,7 @@ static inline uint8_t ktgl_classify_pane_snap(
     }
     if (top_pri) return top_pri;
 #ifdef KTGL_AOI_CALLOUT
+    if (ktgl_aoi_currency(snap0, b)) return KTGL_WID_CURRENCY;
     uint8_t callout = ktgl_aoi_callout(snap0, b);
     if (callout) return callout;
 #endif

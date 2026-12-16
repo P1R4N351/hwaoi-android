@@ -22,6 +22,7 @@ enum {
     KTGL_WID_MM_LABEL     = KTGL_WID_COUNT,
     KTGL_WID_MM_LINK      = KTGL_WID_COUNT + 1,
     KTGL_WID_PICKUP       = KTGL_WID_MM_LINK + 1,
+    KTGL_WID_CURRENCY     = KTGL_WID_PICKUP + 1,
     KTGL_WID_FLAG_BG      = 0x80
 };
 

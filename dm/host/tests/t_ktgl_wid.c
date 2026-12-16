@@ -1095,7 +1095,31 @@ static void test_pickup_notification_ancestry(void) {
     assert(ktgl_classify_pane(&balance, &g_tb) == KTGL_WID_MENU);
 }
 
+static void test_currency_strip(void) {
+    SynPane root, body, base, total, icon, plus, gain, backing, menu;
+    syn_init(&root, "NULL_inout", NULL, NULL);
+    syn_init(&body, "NULL_content_posi", &root, &root);
+    syn_init(&base, "NULL_base", &root, &root);
+    syn_init(&total, "TEXT32_num_rupee", &body, &root);
+    syn_init(&icon, "PIC_icon_rupee_win", &body, &root);
+    syn_init(&plus, "NULL_plus", &body, &root);
+    syn_init(&gain, "TEXT26_num_plus", &plus, &root);
+    syn_init(&backing, "PIC_cmn_parts", &base, &root);
+    syn_add_child(&root, &base);
+    syn_add_child(&root, &body);
+    syn_add_child(&body, &total);
+    assert(ktgl_classify_pane(&gain, &g_tb) != KTGL_WID_CURRENCY);
+    syn_add_child(&body, &icon);
+    assert(ktgl_classify_pane(&gain, &g_tb) == KTGL_WID_CURRENCY);
+    assert(ktgl_classify_pane(&backing, &g_tb) == KTGL_WID_CURRENCY);
+    assert(ktgl_classify_pane(&total, &g_tb) == KTGL_WID_CURRENCY);
+    syn_init(&menu, "NULL_shop_menu", NULL, NULL);
+    syn_init(&root, "NULL_inout", &menu, NULL);
+    assert(ktgl_classify_pane(&icon, &g_tb) == KTGL_WID_MENU);
+}
+
 int main(void) {
+    test_currency_strip();
     test_pickup_notification_ancestry();
     test_map_callout();
     test_recorded_hud_sources();

@@ -15,6 +15,7 @@ enum {
     VKA_MM_MAX_SIDE = 768u,
     VKA_MM_SAVE_MAX_W = 2560u,
     VKA_MM_SAVE_MAX_H = 1440u,
+    VKA_CURRENCY_MAX_W = 640u, VKA_CURRENCY_MAX_H = 128u,
     VKA_PICKUP_MAX_W = 1024u, VKA_PICKUP_MAX_H = 384u,
     VKA_OBJ_MAX_W = 1024u,
     VKA_OBJ_MAX_H = 288u,
@@ -57,11 +58,14 @@ typedef struct {
 
 static struct {
     pthread_mutex_t mu;
-    vka_mm_stream mm, obj, lhud, alert, pickup;
-    vka_mm_rect hit_alert, hit_pickup;
+    vka_mm_stream mm, obj, lhud, alert, pickup, currency;
+    vka_mm_rect hit_alert, hit_pickup, hit_currency;
     int saw_pickup;
+    int saw_currency;
     _Atomic unsigned pickup_ttl, pickup_epoch;
+    _Atomic unsigned currency_ttl, currency_epoch;
     unsigned pickup_slot_epoch[VKA_MM_SLOTS];
+    unsigned currency_slot_epoch[VKA_MM_SLOTS];
     int alert_top[VKA_MM_SLOTS], saw_alert;
     _Atomic unsigned alert_ttl, alert_epoch;
     unsigned alert_slot_epoch[VKA_MM_SLOTS];
@@ -109,6 +113,7 @@ static struct {
 } g_vka_mm = {
     .mu = PTHREAD_MUTEX_INITIALIZER,
     .pickup = { .slot_bytes = VKA_PICKUP_MAX_W * VKA_PICKUP_MAX_H * 4u, .pending_slot = -1, .ready_slot = -1 },
+    .currency = { .slot_bytes = VKA_CURRENCY_MAX_W * VKA_CURRENCY_MAX_H * 4u, .pending_slot = -1, .ready_slot = -1 },
     .alert = { .slot_bytes = 640u * 256u * 4u, .pending_slot = -1, .ready_slot = -1 },
     .mm = { .slot_bytes = VKA_MM_BUF_BYTES, .pending_slot = -1, .ready_slot = -1 },
     .obj = { .slot_bytes = VKA_OBJ_BUF_BYTES, .pending_slot = -1, .ready_slot = -1 },
@@ -330,7 +335,7 @@ static int vka_mm_is_center_reset(const float *mn, const float *mx, float w) {
 static inline void vka_minimap_note_draw_pane_id(uint32_t id) { g_vka_mm.cur_pane_id = id; }
 static void vka_minimap_note_draw_wid(uint8_t wid) {
     uint8_t base = wid & 0x7fu;
-    g_vka_mm.cur_wid = base <= KTGL_WID_PICKUP ? base : 0u;
+    g_vka_mm.cur_wid = base <= KTGL_WID_CURRENCY ? base : 0u;
     g_vka_mm.cur_wid_bg = (wid & (uint8_t)KTGL_WID_FLAG_BG) != 0u && g_vka_mm.cur_wid != 0u;
 }
 
@@ -380,7 +385,7 @@ static void vka_minimap_pass_begin(
     uint64_t fr = vka_frame();
     if (g_vka_mm.hud_cleared_frame == fr && g_vka_mm.hud_cleared_im == im->img) g_vka_mm.pass_hud_cleared = 1;
     if (g_vka_mm.hud_state_frame != fr || g_vka_mm.hud_state_im != im->img) {
-        g_vka_mm.hit_alert = g_vka_mm.hit_pickup = (vka_mm_rect){0};
+        g_vka_mm.hit_alert = g_vka_mm.hit_pickup = g_vka_mm.hit_currency = (vka_mm_rect){0};
         g_vka_mm.pass_mm_hit = 0; g_vka_mm.pass_mm_square = 0; g_vka_mm.mm_tbox_init = 0; g_vka_mm.pass_obj_hit = 0; g_vka_mm.obj_bounds_init = 0;
         g_vka_mm.pass_obj_icon = 0; g_vka_mm.pass_obj_pill = 0; g_vka_mm.pass_obj_text = 0; g_vka_mm.cand_obj_text = 0;
         g_vka_mm.obj_icon_cx = 0.f; g_vka_mm.obj_icon_core_w = 0.f;
@@ -1063,6 +1068,8 @@ static void vka_mm_clear_learned_state(void) {
     g_vka_mm.hit_alert = zero; g_vka_mm.alert_ttl = 0; g_vka_mm.saw_alert = 0;
     if (g_vka_mm.pickup_ttl || g_vka_mm.saw_pickup) ++g_vka_mm.pickup_epoch;
     g_vka_mm.hit_pickup = zero; g_vka_mm.pickup_ttl = 0; g_vka_mm.saw_pickup = 0;
+    if (g_vka_mm.currency_ttl || g_vka_mm.saw_currency) ++g_vka_mm.currency_epoch;
+    g_vka_mm.hit_currency = zero; g_vka_mm.currency_ttl = 0; g_vka_mm.saw_currency = 0;
     g_vka_mm.hit_mm = zero; g_vka_mm.hit_obj = zero; g_vka_mm.prev_hit_obj = zero;
     g_vka_mm.learn_mm_w = 0u; g_vka_mm.learn_mm_h = 0u;
     g_vka_mm.learn_mm_cx = 0; g_vka_mm.learn_mm_cy = 0; g_vka_mm.learn_mm_half = 0;
@@ -1271,10 +1278,14 @@ static int vka_mm_callout(VkCommandBuffer cb, uint8_t wid, int hb, const float *
     return vka_mm_switch_target(cb, 1);
 }
 
-static int vka_mm_pickup(VkCommandBuffer cb, int hb, const float *mn, const float *mx) {
+static int vka_mm_pickup(VkCommandBuffer cb, uint8_t wid, int hb, const float *mn, const float *mx) {
+    int currency = wid == KTGL_WID_CURRENCY;
+    vka_mm_rect *crop = currency ? &g_vka_mm.hit_currency : &g_vka_mm.hit_pickup;
+    vka_mm_stream *stream = currency ? &g_vka_mm.currency : &g_vka_mm.pickup;
+    int max_w = currency ? VKA_CURRENCY_MAX_W : VKA_PICKUP_MAX_W;
+    int max_h = currency ? VKA_CURRENCY_MAX_H : VKA_PICKUP_MAX_H;
     if (vka_mm_cls_mode('p') == VKA_MM_ON_SECOND && (!hb
-            || !vka_mm_grow_overlay(&g_vka_mm.hit_pickup, &g_vka_mm.pickup,
-                VKA_PICKUP_MAX_W, VKA_PICKUP_MAX_H, mn, mx))) return -1;
+            || !vka_mm_grow_overlay(crop, stream, max_w, max_h, mn, mx))) return -1;
     g_vka_mm_tr.cls = 'p';
     return vka_mm_switch_target(cb, 1);
 }
@@ -1299,7 +1310,7 @@ static int vka_mm_select_tagged(
         g_vka_mm.skip_cur_draw = 1;
         return 0;
     }
-    if (wid == KTGL_WID_PICKUP) return vka_mm_pickup(cb, hb, mn, mx);
+    if (wid == KTGL_WID_PICKUP || wid == KTGL_WID_CURRENCY) return vka_mm_pickup(cb, wid, hb, mn, mx);
     if (dest == KTGL_DEST_MM && (wid == KTGL_WID_MM_LABEL || wid == KTGL_WID_MM_LINK))
         return vka_mm_callout(cb, wid, hb, mn, mx);
     if (dest == KTGL_DEST_MM) return vka_mm_tagged_mm(cb, cnt, stt, c0_mask, hb, mn, mx);
@@ -1373,7 +1384,7 @@ static int vka_minimap_select_target(
     }
     if (wid != 0u) g_vka_mm.fr_wid_seen = 1;
     uint8_t route = (wid == KTGL_WID_MM_LABEL || wid == KTGL_WID_MM_LINK) ? KTGL_WID_MINIMAP
-        : wid == KTGL_WID_PICKUP ? KTGL_WID_ITEMS : wid;
+        : (wid == KTGL_WID_PICKUP || wid == KTGL_WID_CURRENCY) ? KTGL_WID_ITEMS : wid;
     uint8_t dest = route ? vka_mm_wid_dest(route) : KTGL_DEST_FALLBACK;
     if (dest != KTGL_DEST_FALLBACK) {
         int rc = vka_mm_select_tagged(cb, wid, dest, cnt, stt, c0_mask, blend_en, hb, mn, mx);
@@ -1545,6 +1556,12 @@ static void vka_minimap_pass_end(VkCommandBuffer cb, vka_img *im) {
         if (st->wrote_in_frame) g_vka_mm.pickup_slot_epoch[st->write_slot] = g_vka_mm.pickup_epoch;
         g_vka_mm.saw_pickup = 1;
     }
+    if (g_vka_mm.hit_currency.w && !g_vka_mm.pass_modal_late && vka_mm_cls_mode('p') == VKA_MM_ON_SECOND) {
+        vka_mm_stream *st = &g_vka_mm.currency;
+        vka_mm_stream_stage(st, cb, &g_vka_mm.hit_currency);
+        if (st->wrote_in_frame) g_vka_mm.currency_slot_epoch[st->write_slot] = g_vka_mm.currency_epoch;
+        g_vka_mm.saw_currency = 1;
+    }
     if ((mh || oh || lh) && atomic_load_explicit(&g_vka_mm.ui_want, memory_order_relaxed) == 1) vka_mm_stage_ui_tex(cb);
 }
 
@@ -1581,6 +1598,10 @@ void vka_minimap_present(void) {
     if (g_vka_mm.saw_pickup) g_vka_mm.pickup_ttl = 3u;
     else if (g_vka_mm.pickup_ttl && --g_vka_mm.pickup_ttl == 0) ++g_vka_mm.pickup_epoch;
     g_vka_mm.saw_pickup = 0;
+    vka_mm_stream_present(&g_vka_mm.currency, fr, fq, dn);
+    if (g_vka_mm.saw_currency) g_vka_mm.currency_ttl = 3u;
+    else if (g_vka_mm.currency_ttl && --g_vka_mm.currency_ttl == 0) ++g_vka_mm.currency_epoch;
+    g_vka_mm.saw_currency = 0;
     if (g_vka_mm.saw_alert) g_vka_mm.alert_ttl = 3u;
     else if (g_vka_mm.alert_ttl && --g_vka_mm.alert_ttl == 0) ++g_vka_mm.alert_epoch;
     g_vka_mm.saw_alert = 0;
@@ -1764,6 +1785,12 @@ __attribute__((visibility("default")))
 int nxhost_companion_pickup(uint8_t *out, int cap, int32_t meta[4]) {
     return vka_mm_read_transient(&g_vka_mm.pickup, 'p', &g_vka_mm.pickup_ttl, &g_vka_mm.pickup_epoch,
         g_vka_mm.pickup_slot_epoch, NULL, out, cap, meta);
+}
+
+__attribute__((visibility("default")))
+int nxhost_companion_currency(uint8_t *out, int cap, int32_t meta[4]) {
+    return vka_mm_read_transient(&g_vka_mm.currency, 'p', &g_vka_mm.currency_ttl, &g_vka_mm.currency_epoch,
+        g_vka_mm.currency_slot_epoch, NULL, out, cap, meta);
 }
 
 static int vka_mm_read_overlay_stream(

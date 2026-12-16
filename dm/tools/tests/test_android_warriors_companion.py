@@ -804,6 +804,14 @@ static void test_wid_routing_and_stability(void) {
     nxhost_companion_stream_mode(2, VKA_MM_ON_SECOND);
     assert(sel_box_1080(fb, pickup, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'p');
     assert(g_vka_mm.hit_pickup.x == 1454 && g_vka_mm.hit_pickup.x + (int)g_vka_mm.hit_pickup.w == 1920);
+    vtx_idx_pos currency[6];
+    make_quad_vtx(currency, 1504.f, 25.f, 1920.f, 79.f, 0.f, 0.f);
+    vka_mm_rect pickup_crop = g_vka_mm.hit_pickup;
+    vka_minimap_note_draw_wid(KTGL_WID_CURRENCY);
+    (void)sel_box_1080(fb, currency, 6, 0u, 1u);
+    assert(g_vka_mm_tr.cls == 'p' && vka_minimap_on_hud_target());
+    assert(g_vka_mm.hit_currency.w >= 416 && g_vka_mm.hit_currency.y < 30);
+    assert(!memcmp(&pickup_crop, &g_vka_mm.hit_pickup, sizeof pickup_crop));
     assert(!memcmp(&mm_r0, &g_vka_mm.hit_mm, sizeof mm_r0));
     vka_minimap_note_draw_wid(KTGL_WID_MM_LABEL);
     nxhost_companion_stream_mode(0, VKA_MM_ON_FIRST);
@@ -861,7 +869,7 @@ static void test_wid_routing_and_stability(void) {
     vka_minimap_note_draw_wid(KTGL_WID_NONE);
     vka_minimap_pass_end(1ull, &im);
     assert(g_vka_mm.saw_lhud_frame == 1 && g_vka_mm.saw_mm_frame == 1);
-    assert(g_vka_mm.saw_alert && g_vka_mm.saw_pickup);
+    assert(g_vka_mm.saw_alert && g_vka_mm.saw_pickup && g_vka_mm.saw_currency);
     vka_minimap_present();
     assert(g_vka_mm.alert_ttl == 3u && g_vka_mm.pickup_ttl == 3u);
     int32_t alert_meta[5] = {0,0,77,1,1};
