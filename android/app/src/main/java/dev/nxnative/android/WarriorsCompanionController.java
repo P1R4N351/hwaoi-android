@@ -48,6 +48,9 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
 
     private WarriorsCompanionPresentation presentation;
     private WarriorsCompanionView presView, drawerView;
+    private final byte[] alertBytes = new byte[640 * 256 * 4];
+    private final int[] alertMeta = new int[5];
+    private Bitmap alertBmp;
     private Bitmap minimapBmp, objBmp, lhudBmp;
     private int presDisplayId = -1, lastPublishedTab = -1;
     private boolean started, resumed, closed, drawerOpen;
@@ -313,7 +316,7 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
             Native.companionMinimapEnable(true);
             pushStreamModes();
             if (model.onSecond(WarriorsCompanionModel.STREAM_MINIMAP)) pollMinimapStream();
-            else { minimapMeta[2] = 0; art.setMinimap(null); }
+            else { minimapMeta[2] = 0; art.setMinimap(null); clearMapAlert(); }
             if (model.onSecond(WarriorsCompanionModel.STREAM_OBJECTIVE)) pollObjectiveStream();
             else { objMeta[2] = 0; art.setObjective(null); }
             if (model.onSecond(WarriorsCompanionModel.STREAM_HUD)) pollLeftHudStream();
@@ -321,7 +324,7 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
         } else {
             Native.companionMinimapEnable(false);
             minimapMeta[2] = 0; objMeta[2] = 0; lhudMeta[2] = 0;
-            art.setMinimap(null);
+            art.setMinimap(null); clearMapAlert();
             art.setObjective(null);
             art.setLeftHud(null);
         }
@@ -339,6 +342,24 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
         schedulePoll();
     }
 
+    private void clearMapAlert() {
+        alertMeta[2] = 0;
+        art.setMapAlert(null, false);
+    }
+
+    private void pollMapAlert() {
+        int got = Native.companionMapAlert(alertBytes, alertMeta);
+        int w = alertMeta[0], h = alertMeta[1];
+        if (alertMeta[3] == 0 || w <= 0 || w > 640 || h <= 0 || h > 256) {
+            clearMapAlert();
+        } else if (got == 1) {
+            if (alertBmp == null || alertBmp.getWidth() != w || alertBmp.getHeight() != h)
+                alertBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            alertBmp.copyPixelsFromBuffer(ByteBuffer.wrap(alertBytes, 0, w * h * 4));
+            art.setMapAlert(alertBmp, alertMeta[4] != 0);
+        }
+    }
+
     private void pollMinimapStream() {
         int got = Native.companionMinimap(minimapBytes, minimapMeta);
         int rw = minimapMeta[0], rh = minimapMeta[1];
@@ -354,8 +375,9 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
             art.setMinimap(minimapBmp);
         } else if (rw <= 0 || rh <= 0) {
             minimapMeta[2] = 0;
-            art.setMinimap(null);
+            art.setMinimap(null); clearMapAlert();
         }
+        if (art.minimap() != null) pollMapAlert();
     }
 
     private void pollObjectiveStream() {
@@ -364,6 +386,7 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
         model.objectiveW = ow;
         model.objectiveH = oh;
         if (active == 0) {
+            objMeta[2] = 0;
             art.setObjective(null);
         } else if (got == 1 && ow > 0 && ow <= 1152 && oh > 0 && oh <= 288 && ow * oh * 4 <= objBytes.length) {
             art.setObjective(cropObjective(objBytes, ow, oh));
@@ -376,6 +399,7 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
         model.leftHudW = lw;
         model.leftHudH = lh;
         if (active == 0) {
+            lhudMeta[2] = 0;
             art.setLeftHud(null);
         } else if (got == 1 && lw > 0 && lw <= 640 && lh > 0 && lh <= 1440 && lw * lh * 4 <= lhudBytes.length) {
             if (lhudBmp == null || lhudBmp.getWidth() != lw || lhudBmp.getHeight() != lh) {
@@ -471,9 +495,10 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
         ui.removeCallbacks(pollTask);
         Native.companionMinimapEnable(false);
         Native.companionAbortSeq();
-        art.setMinimap(null);
+        art.setMinimap(null); clearMapAlert();
         art.setObjective(null);
         art.setLeftHud(null);
+        alertBmp = null;
         minimapBmp = null;
         objBmp = null;
         lhudBmp = null;

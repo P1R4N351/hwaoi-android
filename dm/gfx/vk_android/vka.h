@@ -521,6 +521,7 @@ typedef struct {
     float blend_color[4], alpha_ref;
     p_prim_restart restart; int rast_discard, tf_on;
     uint8_t ui_wid;
+    uint32_t ui_pane_id;
     int inited;
     uint32_t bind_gen;                 // raised by every state record but a uniform buffer bind (vka_draw.c's instanced runs: a draw that joins without its walk)
     uint32_t ubo_dirty[VKA_NSTAGE];    // uniform buffer slots bound since the open run's last draw, a bit per slot

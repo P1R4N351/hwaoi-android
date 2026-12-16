@@ -56,7 +56,11 @@ typedef struct {
 
 static struct {
     pthread_mutex_t mu;
-    vka_mm_stream mm, obj, lhud;
+    vka_mm_stream mm, obj, lhud, alert;
+    vka_mm_rect hit_alert;
+    int alert_top[VKA_MM_SLOTS], saw_alert;
+    _Atomic unsigned alert_ttl, alert_epoch;
+    unsigned alert_slot_epoch[VKA_MM_SLOTS];
     vka_mm_slot ui_slot;
     VkImage ui_img;
     VkDeviceMemory ui_mem;
@@ -83,6 +87,7 @@ static struct {
     int in_hud_pass, pass_opaque_fs, pass_modal, pass_dialog;
     int pass_mm_hit, pass_obj_hit, obj_bounds_init, pass_obj_icon, pass_obj_pill, pass_obj_text, cand_obj_text;
     int pass_lhud_any, pass_lhud_top, prev_lhud_top, nfp, fr_modal, pass_modal_late, mm_open, nwm_cur, nwm_prev;
+    int fr_menu_band, prev_fr_menu_band, fr_wid_seen, prev_fr_wid_seen;
     float fp[8][4], wm_cur[4][4], wm_prev[4][4];
     uint64_t cur_tex, ring_tex;   // the texture the draw being classified samples first; the objective ring's, once learned
     float last_q[4]; int last_small;   // the previous draw of this pass, when it was a dot of a few pixels
@@ -93,11 +98,13 @@ static struct {
     float obj_umin_x, obj_umin_y, obj_umax_x, obj_umax_y;
     float obj_icon_cx, obj_icon_core_w, obj_icon_cy, obj_pill_mn_x, obj_pill_cy;
     float cand_text_mn_x, cand_text_cy, learn_obj_icon_x, learn_obj_text_x, learn_obj_cy;
+    uint32_t cur_pane_id;
     uint8_t stale_wid, cur_wid, cur_wid_bg, wid_dest[15];
     int wid_init, skip_cur_draw, pass_lhud_tagged, pass_obj_tagged, pass_mm_tagged, pass_mm_square, mm_tbox_init;
     float mm_tbox[4];
 } g_vka_mm = {
     .mu = PTHREAD_MUTEX_INITIALIZER,
+    .alert = { .slot_bytes = 640u * 256u * 4u, .pending_slot = -1, .ready_slot = -1 },
     .mm = { .slot_bytes = VKA_MM_BUF_BYTES, .pending_slot = -1, .ready_slot = -1 },
     .obj = { .slot_bytes = VKA_OBJ_BUF_BYTES, .pending_slot = -1, .ready_slot = -1 },
     .lhud = { .slot_bytes = VKA_LHUD_BUF_BYTES, .pending_slot = -1, .ready_slot = -1 },
@@ -315,9 +322,10 @@ static int vka_mm_is_center_reset(const float *mn, const float *mx, float w) {
     return bw <= 2.5f && bh <= 2.5f && mx[0] < w * 0.55f;
 }
 
+static inline void vka_minimap_note_draw_pane_id(uint32_t id) { g_vka_mm.cur_pane_id = id; }
 static void vka_minimap_note_draw_wid(uint8_t wid) {
     uint8_t base = wid & 0x7fu;
-    g_vka_mm.cur_wid = base < KTGL_WID_COUNT ? base : 0u;
+    g_vka_mm.cur_wid = base <= KTGL_WID_MM_LINK ? base : 0u;
     g_vka_mm.cur_wid_bg = (wid & (uint8_t)KTGL_WID_FLAG_BG) != 0u && g_vka_mm.cur_wid != 0u;
 }
 
@@ -367,6 +375,7 @@ static void vka_minimap_pass_begin(
     uint64_t fr = vka_frame();
     if (g_vka_mm.hud_cleared_frame == fr && g_vka_mm.hud_cleared_im == im->img) g_vka_mm.pass_hud_cleared = 1;
     if (g_vka_mm.hud_state_frame != fr || g_vka_mm.hud_state_im != im->img) {
+        g_vka_mm.hit_alert = (vka_mm_rect){0};
         g_vka_mm.pass_mm_hit = 0; g_vka_mm.pass_mm_square = 0; g_vka_mm.mm_tbox_init = 0; g_vka_mm.pass_obj_hit = 0; g_vka_mm.obj_bounds_init = 0;
         g_vka_mm.pass_obj_icon = 0; g_vka_mm.pass_obj_pill = 0; g_vka_mm.pass_obj_text = 0; g_vka_mm.cand_obj_text = 0;
         g_vka_mm.obj_icon_cx = 0.f; g_vka_mm.obj_icon_core_w = 0.f;
@@ -384,7 +393,7 @@ static void vka_minimap_pass_begin(
     g_vka_mm.has_stencil_att = 1; g_vka_mm.stencil_view = sp->imageView; g_vka_mm.stencil_layout = sp->imageLayout;
     g_vka_mm.in_hud_pass = 1; g_vka_mm.pass_im = im->img; g_vka_mm.pass_w = w; g_vka_mm.pass_h = h;
     g_vka_mm.last_small = 0; g_vka_mm.cur_tex = 0u;
-    if (g_vka_mm.fr_modal) g_vka_mm.pass_modal = 1;
+    if (g_vka_mm.fr_modal || g_vka_mm.prev_fr_menu_band) g_vka_mm.pass_modal = 1;
     { int tn = VKA_ENV("DM_VK_MM_TRACE", 0); g_vka_mm_tr.on = tn > 0 && (fr % (uint64_t)tn) == 0u; g_vka_mm_tr.valid = 0; }
 }
 
@@ -704,14 +713,14 @@ static int vka_mm_attr_xy_bounds(
     return 1;
 }
 
-static void vka_mm_try_minimap(const float *mn, const float *mx) {
+static void vka_mm_fit_square(const float *mn, const float *mx, int tagged) {
     float w = (float)g_vka_mm.pass_w, h = (float)g_vka_mm.pass_h;
     float bw = mx[0] - mn[0], bh = mx[1] - mn[1];
     if (bw < h * 0.14f || bw > h * 0.46f || fabsf(bw - bh) > fmaxf(12.f, bw * 0.10f)) return;
     float cx = (mn[0] + mx[0]) * 0.5f, cy = (mn[1] + mx[1]) * 0.5f;
     int ll = vka_origin_ll();
-    if (cx < w * 0.50f || cx > w * 0.99f) return;
-    if ((!ll && cy < h * 0.35f) || (ll && cy > h * 0.65f)) return;
+    if (!tagged && (cx < w * 0.50f || cx > w * 0.99f)) return;
+    if (!tagged && ((!ll && cy < h * 0.35f) || (ll && cy > h * 0.65f))) return;
     uint32_t side = (uint32_t)lrintf(fmaxf(bw, bh));
     if (side < VKA_MM_MIN_SIDE) side = VKA_MM_MIN_SIDE;
     if (side > VKA_MM_MAX_SIDE) side = VKA_MM_MAX_SIDE;
@@ -726,6 +735,10 @@ static void vka_mm_try_minimap(const float *mn, const float *mx) {
     g_vka_mm.learn_mm_w = g_vka_mm.pass_w; g_vka_mm.learn_mm_h = g_vka_mm.pass_h;
     g_vka_mm.learn_mm_cx = (int32_t)lrintf(cx); g_vka_mm.learn_mm_cy = (int32_t)lrintf(cy);
     g_vka_mm.learn_mm_half = (int32_t)(side / 2u);
+}
+
+static void vka_mm_try_minimap(const float *mn, const float *mx) {
+    vka_mm_fit_square(mn, mx, 0);
 }
 
 static void vka_mm_expand_obj_y(float h, int32_t *y0, int32_t *y1) {
@@ -1029,13 +1042,30 @@ static void vka_minimap_trace_draw(uint64_t vsk, uint64_t fsk, const vka_img *t0
     (void)dm_ktgl_tag_get(g_vka_mm_tr.ua, &kch, &koff, &klen);
     if (!g_vka_mm_tr.on || !g_vka_mm_tr.valid) return;
     g_vka_mm_tr.valid = 0;
-    VLOG("mm trace f%llu d%u: cls %c vs %016llx fs %016llx cnt %d st %u ref %u bl %u m %x b %d %.0f,%.0f %.0f,%.0f tex %ux%u l%u s%llu n%d ubo %llx+%llu m%u kt %llx+%u/%u bf %u,%u,%u/%u,%u,%u fmt %u wid %u",
+    VLOG("mm trace f%llu d%u: cls %c vs %016llx fs %016llx cnt %d st %u ref %u bl %u m %x b %d %.0f,%.0f %.0f,%.0f tex %ux%u l%u s%llu n%d ubo %llx+%llu m%u kt %llx+%u/%u bf %u,%u,%u/%u,%u,%u fmt %u wid %u pid %u",
          (unsigned long long)vka_frame(), g_vka_mm_tr.seq++, g_vka_mm_tr.cls, (unsigned long long)vsk, (unsigned long long)fsk,
          g_vka_mm_tr.cnt, g_vka_mm_tr.stt, g_vka_mm_tr.sref, g_vka_mm_tr.blend, g_vka_mm_tr.mask, g_vka_mm_tr.hb,
          g_vka_mm_tr.mn[0], g_vka_mm_tr.mn[1], g_vka_mm_tr.mx[0], g_vka_mm_tr.mx[1],
          t0 ? t0->w : 0u, t0 ? t0->h : 0u, t0 ? t0->levels : 0u, (unsigned long long)(t0 ? t0->serial : 0u), ntex,
          (unsigned long long)g_vka_mm_tr.ua, (unsigned long long)g_vka_mm_tr.usz, g_vka_mm_tr.mbase, (unsigned long long)kch, koff, klen,
-         g_vka_mm_tr.b_srgb, g_vka_mm_tr.b_drgb, g_vka_mm_tr.b_op, g_vka_mm_tr.b_sa, g_vka_mm_tr.b_da, g_vka_mm_tr.b_opa, (unsigned)g_vka_mm.hud_fmt, (unsigned)g_vka_mm_tr.wid);
+         g_vka_mm_tr.b_srgb, g_vka_mm_tr.b_drgb, g_vka_mm_tr.b_op, g_vka_mm_tr.b_sa, g_vka_mm_tr.b_da, g_vka_mm_tr.b_opa, (unsigned)g_vka_mm.hud_fmt, (unsigned)g_vka_mm_tr.wid, g_vka_mm.cur_pane_id);
+}
+
+static void vka_mm_clear_learned_state(void) {
+    vka_mm_rect zero = {0, 0, 0u, 0u};
+    g_vka_mm.mm_ttl = 0u; g_vka_mm.obj_ttl = 0u; g_vka_mm.lhud_ttl = 0u;
+    if (g_vka_mm.alert_ttl || g_vka_mm.saw_alert) ++g_vka_mm.alert_epoch;
+    g_vka_mm.hit_alert = zero; g_vka_mm.alert_ttl = 0; g_vka_mm.saw_alert = 0;
+    g_vka_mm.hit_mm = zero; g_vka_mm.hit_obj = zero; g_vka_mm.prev_hit_obj = zero;
+    g_vka_mm.learn_mm_w = 0u; g_vka_mm.learn_mm_h = 0u;
+    g_vka_mm.learn_mm_cx = 0; g_vka_mm.learn_mm_cy = 0; g_vka_mm.learn_mm_half = 0;
+    g_vka_mm.nwm_cur = 0; g_vka_mm.nwm_prev = 0;
+    g_vka_mm.pass_lhud_top = 0; g_vka_mm.prev_lhud_top = 0;
+}
+
+static void vka_mm_mark_modal_band(void) {
+    g_vka_mm.fr_modal = 1; g_vka_mm.pass_modal = 1; g_vka_mm.fr_menu_band = 1;
+    vka_mm_clear_learned_state();
 }
 
 static void vka_mm_note_pass_overlays(float w, float h, const float *mn, const float *mx, uint32_t stt, uint32_t bl, int32_t cnt) {
@@ -1045,16 +1075,17 @@ static void vka_mm_note_pass_overlays(float w, float h, const float *mn, const f
         && fabsf(mx[0] - w) <= 2.f && fabsf(mx[1] - h) <= 2.f;
     int menu_band = stt == 0u && bl && cnt <= 12 && mn[0] <= 2.f && mx[0] >= w - 2.f
         && bh >= h * 0.04f && bh <= h * 0.12f && (mn[1] <= 2.f || mx[1] >= h - 2.f);
-    if (fs_dim || menu_band) {
+    if (menu_band) {
+        vka_mm_mark_modal_band();
+    } else if (fs_dim) {
         g_vka_mm.fr_modal = 1; g_vka_mm.pass_modal = 1;
-        g_vka_mm.mm_ttl = 0u; g_vka_mm.obj_ttl = 0u; g_vka_mm.lhud_ttl = 0u;
-        g_vka_mm.nwm_cur = 0; g_vka_mm.nwm_prev = 0; g_vka_mm.pass_lhud_top = 0; g_vka_mm.prev_lhud_top = 0;
+        vka_mm_clear_learned_state();
     }
     if (cnt >= 4 && bw >= w * 0.28f && bw <= w * 0.88f && bh >= h * 0.12f && bh <= h * 0.88f
             && fabsf(cx - w * 0.5f) < w * 0.16f && mn[1] < h * 0.66f && mx[1] > h * 0.20f) {
         // after HUD draws were captured in this pass, the panel stops capture of what follows it and no more
         if (g_vka_mm.pass_lhud_any || g_vka_mm.pass_mm_hit || g_vka_mm.pass_obj_hit) g_vka_mm.pass_modal_late = 1;
-        else g_vka_mm.pass_modal = 1;
+        else { g_vka_mm.fr_modal = 1; g_vka_mm.pass_modal = 1; }
     }
     if (cnt >= 4 && bw >= w * 0.34f && bw <= w * 0.88f && bh <= h * 0.45f && cy > h * 0.62f && fabsf(cx - w * 0.5f) < w * 0.18f)
         g_vka_mm.pass_dialog = 1;
@@ -1089,26 +1120,27 @@ static int vka_mm_tagged_mm(
     VkCommandBuffer cb, int32_t cnt, uint32_t stt, uint32_t c0_mask,
     int hb, const float *mn, const float *mx) {
     float w = (float)g_vka_mm.pass_w, h = (float)g_vka_mm.pass_h;
-    int ll = vka_origin_ll();
     int can_box = hb && cnt <= 12 && !vka_mm_is_center_reset(mn, mx, w)
-        && (mx[0] - mn[0]) <= w * 0.30f && (mx[1] - mn[1]) <= h * 0.50f && mx[0] >= w * 0.45f;
+        && (mx[0] - mn[0]) <= w * 0.30f && (mx[1] - mn[1]) <= h * 0.50f;
     if (stt != 0u && (c0_mask & 0xfu) == 0u) {
         g_vka_mm_tr.cls = 'S';
-        if (can_box) vka_mm_try_minimap(mn, mx);
+        if (can_box) vka_mm_fit_square(mn, mx, 1);
         return vka_mm_mask_target(cb);
     }
     if (!hb) return vka_mm_switch_target(cb, 0);
     if (vka_mm_is_center_reset(mn, mx, w)) {
         if ((mx[0] - mn[0]) < 0.9f && (mx[1] - mn[1]) < 0.9f) {
             g_vka_mm_tr.cls = 'm';
-            g_vka_mm.skip_cur_draw = 1;
-            return 0;
+            if (vka_mm_cls_mode('m') != VKA_MM_ON_FIRST) {
+                g_vka_mm.skip_cur_draw = 1;
+                return 0;
+            }
+            return vka_mm_switch_target(cb, 0);
         }
         return -1;
     }
-    if (mx[0] < w * 0.45f) return -1;
     if (can_box) {
-        if (cnt <= 6) vka_mm_try_minimap(mn, mx);
+        if (cnt <= 6) vka_mm_fit_square(mn, mx, 1);
         float bw = mx[0] - mn[0], bh = mx[1] - mn[1];
         if (stt == 0u && cnt == 12 && g_vka_mm.cur_tex && !g_vka_mm.ring_tex
                 && fabsf(bw - bh) <= fmaxf(8.f, bw * 0.20f) && bw <= 170.f * (h / 1080.f)) {
@@ -1119,8 +1151,7 @@ static int vka_mm_tagged_mm(
             && g_vka_mm.learn_mm_w == g_vka_mm.pass_w && g_vka_mm.learn_mm_h == g_vka_mm.pass_h) {
         g_vka_mm.pass_mm_hit = 1; g_vka_mm.pass_mm_square = 1;
     }
-    int in_corner = mx[0] >= w * 0.65f && (!ll ? mx[1] >= h * 0.55f : mn[1] <= h * 0.45f);
-    if (!g_vka_mm.pass_mm_square && in_corner) vka_mm_grow_tagged_mm(mn, mx);
+    if (!g_vka_mm.pass_mm_square && can_box) vka_mm_grow_tagged_mm(mn, mx);
     const vka_mm_rect *mr = &g_vka_mm.hit_mm;
     int in_mm = g_vka_mm.pass_mm_hit && mr->w >= VKA_MM_MIN_SIDE
         && mx[0] >= (float)mr->x - 16.f && mn[0] <= (float)(mr->x + (int32_t)mr->w) + 16.f
@@ -1136,7 +1167,7 @@ static int vka_mm_tagged_obj(
     VkCommandBuffer cb, int32_t cnt, int hb, const float *mn, const float *mx) {
     float w = (float)g_vka_mm.pass_w, h = (float)g_vka_mm.pass_h;
     if (!hb) return vka_mm_switch_target(cb, 0);
-    if (vka_mm_is_center_reset(mn, mx, w) || mx[0] < w * 0.45f || mn[0] < w * 0.30f) return -1;
+    if (vka_mm_is_center_reset(mn, mx, w) || mx[0] <= 0.f || mn[0] >= w || mx[1] <= 0.f || mn[1] >= h) return -1;
     float bw = mx[0] - mn[0], bh = mx[1] - mn[1], cy = (mn[1] + mx[1]) * 0.5f;
     if (cnt == 12 && fabsf(bw - bh) <= fmaxf(8.f, bw * 0.20f) && bw <= h * 0.26f) {
         if (bw <= 170.f * (h / 1080.f) && g_vka_mm.cur_tex) g_vka_mm.ring_tex = g_vka_mm.cur_tex;
@@ -1174,8 +1205,11 @@ static int vka_mm_tagged_lhud(VkCommandBuffer cb, int hb, const float *mn, const
             || mx[1] < 0.f || mn[1] >= (float)base.h) return -1;
     if (g_vka_mm.cur_wid_bg) {
         g_vka_mm_tr.cls = 'l';
-        g_vka_mm.skip_cur_draw = 1;
-        return 0;
+        if (vka_mm_cls_mode('l') != VKA_MM_ON_FIRST) {
+            g_vka_mm.skip_cur_draw = 1;
+            return 0;
+        }
+        return vka_mm_switch_target(cb, 0);
     }
     g_vka_mm_tr.cls = 'l';
     if (!g_vka_mm.pass_lhud_any || g_vka_mm.hit_lhud.w < base.w) g_vka_mm.hit_lhud = base;
@@ -1190,14 +1224,54 @@ static int vka_mm_tagged_lhud(VkCommandBuffer cb, int hb, const float *mn, const
     return vka_mm_switch_target(cb, 1);
 }
 
+static void vka_mm_note_tagged_menu(
+    float w, float h, const float *mn, const float *mx, uint32_t stt, uint32_t bl, int32_t cnt) {
+    vka_mm_note_pass_overlays(w, h, mn, mx, stt, bl, cnt);
+    if (stt != 0u || cnt < 4) return;
+    float bw = mx[0] - mn[0], bh = mx[1] - mn[1];
+    int inset_band = bw >= w * 0.55f && bh >= h * 0.03f && bh <= h * 0.18f
+        && (mn[1] <= h * 0.12f || mx[1] >= h * 0.88f);
+    int menu_panel = bw >= w * 0.22f && bh >= h * 0.25f;
+    if (inset_band || menu_panel) vka_mm_mark_modal_band();
+}
+
+/* Connector pixels share the map attachment. Only the external label
+ * gets a second readback, leaving the learned square and its scale intact. */
+static int vka_mm_callout(VkCommandBuffer cb, uint8_t wid, int hb, const float *mn, const float *mx) {
+    if (!g_vka_mm.pass_mm_hit || !hb) return -1;
+    if (wid == KTGL_WID_MM_LABEL && vka_mm_cls_mode('m') == VKA_MM_ON_SECOND) {
+        vka_mm_rect r = g_vka_mm.hit_alert;
+        int x = (int)floorf(fmaxf(0.f, mn[0])), y = (int)floorf(fmaxf(0.f, mn[1]));
+        int right = (int)ceilf(fminf(mx[0], (float)g_vka_mm.pass_w));
+        int bottom = (int)ceilf(fminf(mx[1], (float)g_vka_mm.pass_h));
+        if (right <= x || bottom <= y) return -1;
+        if (r.w) {
+            if (r.x < x) x = r.x;
+            if (r.y < y) y = r.y;
+            if (r.x + (int)r.w > right) right = r.x + (int)r.w;
+            if (r.y + (int)r.h > bottom) bottom = r.y + (int)r.h;
+        }
+        if (right - x > 640 || bottom - y > 256) return -1;
+        if (!vka_mm_ensure_stream_ring(&g_vka_mm.alert)) return -1;
+        g_vka_mm.hit_alert = (vka_mm_rect){x, y, (uint32_t)(right-x), (uint32_t)(bottom-y)};
+    }
+    g_vka_mm_tr.cls = 'm';
+    return vka_mm_switch_target(cb, 1);
+}
+
 static int vka_mm_select_tagged(
     VkCommandBuffer cb, uint8_t wid, uint8_t dest, int32_t cnt, uint32_t stt,
     uint32_t c0_mask, uint32_t blend_en, int hb, const float *mn, const float *mx) {
     if (dest == KTGL_DEST_TOP) {
         if (hb && (c0_mask & 0xfu) != 0u && wid == KTGL_WID_MENU) {
-            vka_mm_note_pass_overlays((float)g_vka_mm.pass_w, (float)g_vka_mm.pass_h, mn, mx, stt, blend_en, cnt);
+            vka_mm_note_tagged_menu((float)g_vka_mm.pass_w, (float)g_vka_mm.pass_h, mn, mx, stt, blend_en, cnt);
         }
         g_vka_mm_tr.cls = g_vka_mm.pass_modal ? 'M' : '-';
+        return vka_mm_switch_target(cb, 0);
+    }
+    if (g_vka_mm.pass_opaque_fs || g_vka_mm.pass_modal || g_vka_mm.pass_modal_late
+            || (stt == 0u && (c0_mask & 0xfu) == 0u)) {
+        g_vka_mm_tr.cls = 'M';
         return vka_mm_switch_target(cb, 0);
     }
     if (dest == KTGL_DEST_HIDE) {
@@ -1205,6 +1279,8 @@ static int vka_mm_select_tagged(
         g_vka_mm.skip_cur_draw = 1;
         return 0;
     }
+    if (dest == KTGL_DEST_MM && (wid == KTGL_WID_MM_LABEL || wid == KTGL_WID_MM_LINK))
+        return vka_mm_callout(cb, wid, hb, mn, mx);
     if (dest == KTGL_DEST_MM) return vka_mm_tagged_mm(cb, cnt, stt, c0_mask, hb, mn, mx);
     if (dest == KTGL_DEST_OBJ) return vka_mm_tagged_obj(cb, cnt, hb, mn, mx);
     return vka_mm_tagged_lhud(cb, hb, mn, mx);
@@ -1216,8 +1292,13 @@ static int vka_mm_select_fallback(
     float w = (float)g_vka_mm.pass_w, h = (float)g_vka_mm.pass_h;
     float bw = mx[0] - mn[0], bh = mx[1] - mn[1];
     if ((c0_mask & 0xfu) != 0u) vka_mm_note_pass_overlays(w, h, mn, mx, stt, blend_en, cnt);
-    if (stt != 0u && (c0_mask & 0xfu) == 0u && cnt >= 4 && cnt <= 12) { g_vka_mm_tr.cls = 'S'; vka_mm_try_minimap(mn, mx); return vka_mm_mask_target(cb); }
-    if (g_vka_mm.pass_opaque_fs || g_vka_mm.pass_modal || g_vka_mm.pass_modal_late || (c0_mask & 0xfu) == 0u) { g_vka_mm_tr.cls = 'M'; return vka_mm_switch_target(cb, 0); }
+    if (g_vka_mm.pass_opaque_fs || g_vka_mm.pass_modal || g_vka_mm.pass_modal_late) {
+        g_vka_mm_tr.cls = 'M'; return vka_mm_switch_target(cb, 0);
+    }
+    if (stt != 0u && (c0_mask & 0xfu) == 0u && cnt >= 4 && cnt <= 12) {
+        g_vka_mm_tr.cls = 'S'; vka_mm_try_minimap(mn, mx); return vka_mm_mask_target(cb);
+    }
+    if ((c0_mask & 0xfu) == 0u) { g_vka_mm_tr.cls = 'M'; return vka_mm_switch_target(cb, 0); }
     int prev_small = g_vka_mm.last_small;
     float pq[4] = { g_vka_mm.last_q[0], g_vka_mm.last_q[1], g_vka_mm.last_q[2], g_vka_mm.last_q[3] };
     g_vka_mm.last_small = stt == 0u && cnt <= 6 && bw <= 8.f && bh <= 8.f;
@@ -1269,12 +1350,25 @@ static int vka_minimap_select_target(
         if (wid == g_vka_mm.stale_wid) wid = 0u;
         else g_vka_mm.stale_wid = 0u;
     }
-    uint8_t dest = wid ? vka_mm_wid_dest(wid) : KTGL_DEST_FALLBACK;
+    if (wid != 0u) g_vka_mm.fr_wid_seen = 1;
+    uint8_t route = (wid == KTGL_WID_MM_LABEL || wid == KTGL_WID_MM_LINK) ? KTGL_WID_MINIMAP : wid;
+    uint8_t dest = route ? vka_mm_wid_dest(route) : KTGL_DEST_FALLBACK;
     if (dest != KTGL_DEST_FALLBACK) {
         int rc = vka_mm_select_tagged(cb, wid, dest, cnt, stt, c0_mask, blend_en, hb, mn, mx);
         if (rc >= 0) return rc;
+        /* A crop miss never changes the source's stream. Keep the original
+         * visible when the selected stream cannot represent the draw. */
+        g_vka_mm_tr.cls = '-';
+        return vka_mm_switch_target(cb, 0);
     }
     if (!hb) return vka_mm_switch_target(cb, 0);
+    if (wid == 0u && (g_vka_mm.fr_wid_seen || g_vka_mm.prev_fr_wid_seen)) {
+        if ((c0_mask & 0xfu) != 0u) {
+            vka_mm_note_pass_overlays((float)g_vka_mm.pass_w, (float)g_vka_mm.pass_h, mn, mx, stt, blend_en, cnt);
+        }
+        g_vka_mm_tr.cls = g_vka_mm.pass_modal ? 'M' : '-';
+        return vka_mm_switch_target(cb, 0);
+    }
     return vka_mm_select_fallback(cb, cnt, stt, c0_mask, blend_en, mn, mx);
 }
 
@@ -1400,6 +1494,17 @@ static void vka_minimap_pass_end(VkCommandBuffer cb, vka_img *im) {
     if (mh) {
         vka_mm_find_cand(g_vka_mm.hit_mm.w, g_vka_mm.hit_mm.h, g_vka_mm.hud_fmt, im->serial);
         vka_mm_stream_stage(&g_vka_mm.mm, cb, &g_vka_mm.hit_mm);
+        vka_mm_rect ar = g_vka_mm.hit_alert, mr = g_vka_mm.hit_mm;
+        if (ar.w && !g_vka_mm.pass_modal_late && vka_mm_cls_mode('m') == VKA_MM_ON_SECOND) {
+            vka_mm_stream *st = &g_vka_mm.alert;
+            vka_mm_stream_stage(st, cb, &ar);
+            if (st->wrote_in_frame) {
+                int upper = 2 * ar.y + (int)ar.h < 2 * mr.y + (int)mr.h;
+                g_vka_mm.alert_slot_epoch[st->write_slot] = g_vka_mm.alert_epoch;
+                g_vka_mm.alert_top[st->write_slot] = upper != !!vka_origin_ll();
+            }
+            g_vka_mm.saw_alert = 1;
+        }
         g_vka_mm.saw_mm_frame = 1; g_vka_mm.frame_got_mm = fr; g_vka_mm.saved_hit_img = im->img;
     }
     if (oh) {
@@ -1443,6 +1548,10 @@ void vka_minimap_present(void) {
     uint32_t fr = g_vka_mm.frame_counter;
     uint64_t fq = vka_fence_queued(), dn = vka_done();
     vka_mm_stream_present(&g_vka_mm.mm, fr, fq, dn);
+    vka_mm_stream_present(&g_vka_mm.alert, fr, fq, dn);
+    if (g_vka_mm.saw_alert) g_vka_mm.alert_ttl = 3u;
+    else if (g_vka_mm.alert_ttl && --g_vka_mm.alert_ttl == 0) ++g_vka_mm.alert_epoch;
+    g_vka_mm.saw_alert = 0;
     vka_mm_stream_present(&g_vka_mm.obj, fr, fq, dn);
     vka_mm_stream_present(&g_vka_mm.lhud, fr, fq, dn);
     if (g_vka_mm.ui_wrote_frame) {
@@ -1455,13 +1564,27 @@ void vka_minimap_present(void) {
         atomic_store_explicit(&g_vka_mm.ui_want, 0, memory_order_release);
         pthread_mutex_unlock(&g_vka_mm.mu);
     }
-    if (g_vka_mm.saw_mm_frame) g_vka_mm.mm_ttl = VKA_MM_TTL; else if (g_vka_mm.mm_ttl > 0u) g_vka_mm.mm_ttl--;
-    if (g_vka_mm.saw_obj_frame) g_vka_mm.obj_ttl = VKA_MM_TTL; else if (g_vka_mm.obj_ttl > 0u) g_vka_mm.obj_ttl--;
-    if (g_vka_mm.saw_lhud_frame) g_vka_mm.lhud_ttl = VKA_MM_TTL; else if (g_vka_mm.lhud_ttl > 0u) g_vka_mm.lhud_ttl--;
+    if (g_vka_mm.saw_mm_frame) g_vka_mm.mm_ttl = VKA_MM_TTL;
+    else if (g_vka_mm.mm_ttl > 0u) g_vka_mm.mm_ttl--;
+    if (!g_vka_mm.saw_mm_frame && g_vka_mm.mm_ttl == 0u) {
+        g_vka_mm.hit_mm = (vka_mm_rect){0, 0, 0u, 0u};
+        g_vka_mm.learn_mm_w = 0u; g_vka_mm.learn_mm_h = 0u;
+        g_vka_mm.learn_mm_cx = 0; g_vka_mm.learn_mm_cy = 0; g_vka_mm.learn_mm_half = 0;
+    }
+    if (g_vka_mm.saw_obj_frame) g_vka_mm.obj_ttl = VKA_MM_TTL;
+    else if (g_vka_mm.obj_ttl > 0u) g_vka_mm.obj_ttl--;
+    if (!g_vka_mm.saw_obj_frame && g_vka_mm.obj_ttl == 0u) {
+        g_vka_mm.hit_obj = (vka_mm_rect){0, 0, 0u, 0u};
+        g_vka_mm.prev_hit_obj = (vka_mm_rect){0, 0, 0u, 0u};
+    }
+    if (g_vka_mm.saw_lhud_frame) g_vka_mm.lhud_ttl = VKA_MM_TTL;
+    else if (g_vka_mm.lhud_ttl > 0u) g_vka_mm.lhud_ttl--;
     g_vka_mm.saw_mm_frame = 0; g_vka_mm.saw_obj_frame = 0; g_vka_mm.saw_lhud_frame = 0;
     memcpy(g_vka_mm.wm_prev, g_vka_mm.wm_cur, sizeof g_vka_mm.wm_prev);
     g_vka_mm.nwm_prev = g_vka_mm.nwm_cur; g_vka_mm.nwm_cur = 0;
     g_vka_mm.prev_lhud_top = g_vka_mm.pass_lhud_top; g_vka_mm.pass_lhud_top = 0;
+    g_vka_mm.prev_fr_menu_band = g_vka_mm.fr_menu_band; g_vka_mm.fr_menu_band = 0;
+    g_vka_mm.prev_fr_wid_seen = g_vka_mm.fr_wid_seen; g_vka_mm.fr_wid_seen = 0;
     g_vka_mm.stale_wid = 0u; g_vka_mm.cur_wid = 0u; g_vka_mm.cur_wid_bg = 0u;
 }
 
@@ -1574,6 +1697,30 @@ int nxhost_companion_minimap(uint8_t *rgba_out, int max_bytes, int32_t meta[5]) 
     return updated;
 }
 
+__attribute__((visibility("default")))
+int nxhost_companion_map_alert(uint8_t *out, int cap, int32_t meta[5]) {
+    if (!meta) return 0;
+    int got = 0;
+    pthread_mutex_lock(&g_vka_mm.mu);
+    vka_mm_stream *st = &g_vka_mm.alert;
+    int i = st->ready_slot;
+    int active = g_vka_mm.alert_ttl && vka_mm_cls_mode('m') == VKA_MM_ON_SECOND
+        && i >= 0 && i < VKA_MM_SLOTS && st->slot[i].ptr && st->ready_w && st->ready_h
+        && g_vka_mm.alert_slot_epoch[i] == g_vka_mm.alert_epoch;
+    if (active && (uint32_t)meta[2] != st->seq && out && cap > 0
+            && (size_t)cap >= (size_t)st->ready_w * st->ready_h * 4u) {
+        vka_mm_copy_rgba(out, st->slot[i].ptr, st->ready_w, st->ready_h, st->ready_fmt, vka_origin_ll(), 2);
+        got = 1;
+    }
+    meta[0] = active ? (int32_t)st->ready_w : 0;
+    meta[1] = active ? (int32_t)st->ready_h : 0;
+    if (!active) meta[2] = 0;
+    else if (got) meta[2] = (int32_t)st->seq;
+    meta[3] = active; meta[4] = active ? g_vka_mm.alert_top[i] : 0;
+    pthread_mutex_unlock(&g_vka_mm.mu);
+    return got;
+}
+
 static int vka_mm_read_overlay_stream(
     vka_mm_stream *st, uint32_t ttl, int saw_frame, uint8_t *rgba_out, int max_bytes, int32_t meta[4]) {
     if (!meta) return 0;
@@ -1583,7 +1730,7 @@ static int vka_mm_read_overlay_stream(
     pthread_mutex_lock(&g_vka_mm.mu);
     int active = (ttl > 0u || saw_frame || atomic_load_explicit(&st->pending_valid, memory_order_relaxed)) ? 1 : 0;
     int rslot = st->ready_slot;
-    uint32_t w = st->ready_w, h = st->ready_h, seq = st->seq;
+    uint32_t w = active ? st->ready_w : 0u, h = active ? st->ready_h : 0u, seq = st->seq;
     if (active && rslot >= 0 && rslot < VKA_MM_SLOTS && st->slot[rslot].ptr && seq != client_seq) {
         size_t need = (size_t)w * h * 4u;
         if (rgba_out && need > 0 && max_bytes > 0 && (size_t)max_bytes >= need) {
@@ -1646,5 +1793,9 @@ __attribute__((visibility("default")))
 void nxhost_companion_minimap_enable(int on) {
     int v = on ? 1 : 0;
     atomic_store_explicit(&g_vka_mm.want_active, v, memory_order_release);
-    if (!v) { g_vka_mm.mm_ttl = 0u; g_vka_mm.obj_ttl = 0u; g_vka_mm.lhud_ttl = 0u; g_vka_mm.prev_hit_obj = (vka_mm_rect){0, 0, 0u, 0u}; g_vka_mm.nwm_cur = 0; g_vka_mm.nwm_prev = 0; g_vka_mm.pass_lhud_top = 0; g_vka_mm.prev_lhud_top = 0; }
+    if (!v) {
+        vka_mm_clear_learned_state();
+        g_vka_mm.fr_menu_band = 0; g_vka_mm.prev_fr_menu_band = 0;
+        g_vka_mm.fr_wid_seen = 0; g_vka_mm.prev_fr_wid_seen = 0;
+    }
 }

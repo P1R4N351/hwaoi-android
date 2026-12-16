@@ -37,6 +37,8 @@ final class WarriorsCompanionDraw {
     private final Path clipPath = new Path();
     private final Path diamondPath = new Path();
     private final WarriorsCompanionLayout.Scene scene = new WarriorsCompanionLayout.Scene();
+    private Bitmap mapAlert;
+    private boolean mapAlertTop;
     private Bitmap lastBackdrop, lastMinimap, lastObjective, lastLeftHud;
     private BitmapShader backdropShader;
     private final Rect srcRect = new Rect();
@@ -56,9 +58,11 @@ final class WarriorsCompanionDraw {
     boolean drawAll(
         Canvas c, WarriorsCompanionModel m, Bitmap backdrop, Bitmap filter, Bitmap glyph,
         Bitmap borderFrieze, Bitmap borderEdge, Bitmap borderSide,
-        Bitmap minimap, Bitmap objective, Bitmap leftHud, int w, int h, long nowMs) {
+        Bitmap minimap, Bitmap alert, boolean alertTop, Bitmap objective, Bitmap leftHud, int w, int h, long nowMs) {
         c.drawColor(0xFF000000);
         if (w <= 0 || h <= 0) return false;
+        mapAlert = minimap == null ? null : alert;
+        mapAlertTop = alertTop;
         syncBackdropShader(backdrop);
         boolean moving = stepScene(m, minimap, objective, leftHud, nowMs);
         float sc = Math.min(w / LOGIC_W, h / LOGIC_H);
@@ -276,6 +280,14 @@ final class WarriorsCompanionDraw {
         p.setStrokeWidth(WarriorsCompanionLayout.MAP_RING);
         p.setColor(fade(WarriorsCompanionLayout.MAP_RING_COLOR, a));
         c.drawCircle(cx, cy, rad, p);
+        // The callout has its own alpha and sits outside the map clip.
+        if (mapAlert != null && !mapAlert.isRecycled()) {
+            float width = Math.min(rad * 1.12f, mapAlert.getWidth() * 1.35f);
+            float height = width * mapAlert.getHeight() / mapAlert.getWidth();
+            float y = mapAlertTop ? t : bt - height;
+            dstF.set(l, y, l + width, y + height);
+            drawImage(c, mapAlert, a);
+        }
     }
 
     private void drawStatusTab(Canvas c, WarriorsCompanionModel m) {

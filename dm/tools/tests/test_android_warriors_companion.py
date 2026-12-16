@@ -628,6 +628,7 @@ static void test_allies_menu_stays(void) {
     }
     assert(nxhost_companion_minimap(NULL, 0, mm_meta) == 0 && mm_meta[0] == 0 && mm_meta[1] == 0);
     g_vka_mm.mm.ready_w = 0u; g_vka_mm.mm.ready_h = 0u;
+    g_vka_mm.fr_menu_band = 0; g_vka_mm.prev_fr_menu_band = 0;
 }
 
 static void test_left_world_marker_stays(void) {
@@ -789,6 +790,24 @@ static void test_wid_routing_and_stability(void) {
     vka_minimap_note_draw_wid(KTGL_WID_MINIMAP);
     assert(sel_box_1080(fb, q_mm, 6, 0u, 1u) == 1);
     vka_mm_rect mm_r0 = g_vka_mm.hit_mm;
+    vtx_idx_pos label[6], line[6];
+    make_quad_vtx(label, 1242.f, 980.f, 1559.f, 1060.f, 0.f, 0.f);
+    make_quad_vtx(line, 1542.f, 901.f, 1750.f, 1028.f, 0.f, 0.f);
+    vka_minimap_note_draw_wid(KTGL_WID_MM_LABEL);
+    nxhost_companion_stream_mode(0, VKA_MM_ON_FIRST);
+    assert(sel_box_1080(fb, label, 6, 0u, 1u) == 0 && !g_vka_mm.hit_alert.w);
+    nxhost_companion_stream_mode(0, VKA_MM_ON_NEITHER);
+    (void)sel_box_1080(fb, label, 6, 0u, 1u);
+    assert(vka_minimap_skip_draw() && !g_vka_mm.hit_alert.w);
+    nxhost_companion_stream_mode(0, VKA_MM_ON_SECOND);
+    assert(sel_box_1080(fb, label, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'm');
+    vka_mm_rect saved_alert = g_vka_mm.hit_alert;
+    assert(saved_alert.x == 1242 && saved_alert.w >= 317 && saved_alert.w <= 318 && saved_alert.y == 980 && saved_alert.h == 80);
+    vka_minimap_note_draw_wid(KTGL_WID_MM_LINK);
+    assert(sel_box_1080(fb, line, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'm');
+    assert(!memcmp(&saved_alert, &g_vka_mm.hit_alert, sizeof saved_alert));
+    assert(!memcmp(&mm_r0, &g_vka_mm.hit_mm, sizeof mm_r0));
+    vka_minimap_note_draw_wid(KTGL_WID_MINIMAP);
     assert(sel_box_1080(fb, q_dummy, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == '-' && memcmp(&mm_r0, &g_vka_mm.hit_mm, sizeof mm_r0) == 0);
     vtx_idx_pos q_mm_in[6], q_mm_left[6], q_allies[6], q_ko_ctr[6], q_obj_left[6], q_obj_ext[6];
     make_quad_vtx(q_mm_in, 1700.f, 860.f, 1720.f, 880.f, 0.f, 0.f);
@@ -798,7 +817,7 @@ static void test_wid_routing_and_stability(void) {
     make_quad_vtx(q_obj_left, 80.f, 100.f, 260.f, 160.f, 0.f, 0.f);
     make_quad_vtx(q_obj_ext, 1320.f, 390.f, 1500.f, 430.f, 0.f, 0.f);
     assert(sel_box_1080(fb, q_mm_in, 6, 0u, 1u) == 1 && memcmp(&mm_r0, &g_vka_mm.hit_mm, sizeof mm_r0) == 0);
-    assert(sel_box_1080(fb, q_mm_left, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'l');
+    assert(sel_box_1080(fb, q_mm_left, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == '-');
     vtx_idx_pos q_cleft[6], q_gzero[6], q_non_hud[6], q_bar_empty[6];
     make_quad_vtx(q_cleft, -60.f, 506.f, -52.f, 514.f, 0.f, 0.f);
     make_quad_vtx(q_gzero, 118.f, 88.f, 118.f, 88.f, 0.f, 0.f);
@@ -816,7 +835,7 @@ static void test_wid_routing_and_stability(void) {
     vka_minimap_note_draw_wid(KTGL_WID_KO_COUNT);
     assert(sel_box_1080(fb, q_ko_ctr, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == '-');
     vka_minimap_note_draw_wid(KTGL_WID_OBJECTIVE);
-    assert(sel_box_1080(fb, q_obj_left, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'l');
+    assert(sel_box_1080(fb, q_obj_left, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == '-');
     assert(sel_box_1080(fb, q_non_hud, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == '-');
     assert(sel_box_1080(fb, q_obj_ext, 6, 0u, 1u) == 1 && g_vka_mm.hit_obj.x <= 1320 && g_vka_mm.hit_obj.y <= 390);
     uint8_t saved_hide = g_vka_mm.wid_dest[KTGL_WID_ITEMS];
@@ -830,6 +849,39 @@ static void test_wid_routing_and_stability(void) {
     vka_minimap_note_draw_wid(KTGL_WID_NONE);
     vka_minimap_pass_end(1ull, &im);
     assert(g_vka_mm.saw_lhud_frame == 1 && g_vka_mm.saw_mm_frame == 1);
+    assert(g_vka_mm.saw_alert);
+    vka_minimap_present();
+    assert(g_vka_mm.alert_ttl == 3u);
+    int32_t alert_meta[5] = {0,0,77,1,1};
+    unsigned epoch = g_vka_mm.alert_epoch;
+    for (int k = 0; k < 3; ++k) vka_minimap_present();
+    assert(!g_vka_mm.alert_ttl && g_vka_mm.alert_epoch != epoch);
+    /* A new notification must not publish the previous label while waiting for its fence. */
+    g_vka_mm.alert_ttl = 3u;
+    assert(!nxhost_companion_map_alert(NULL, 0, alert_meta) && !alert_meta[3]);
+    vka_mm_clear_learned_state();
+    assert(!nxhost_companion_map_alert(NULL, 0, alert_meta));
+    for (int k = 0; k < 5; ++k) assert(alert_meta[k] == 0);
+    /* Move the map and the objective into the old left HUD band, in separate
+     * passes. Their tags must still select the correct stream and crop. */
+    nxhost_companion_minimap_enable(0); nxhost_companion_minimap_enable(1);
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    vka_minimap_note_draw_wid(KTGL_WID_OBJECTIVE);
+    assert(sel_box_1080(fb, q_obj_left, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'o');
+    assert(g_vka_mm.hit_obj.x <= 80 && g_vka_mm.hit_obj.x + (int)g_vka_mm.hit_obj.w >= 260);
+    vka_minimap_note_draw_wid(KTGL_WID_SPEECH);
+    assert(sel_box_1080(fb, q_obj_left, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == '-');
+    vka_minimap_pass_end(1ull, &im);
+    vka_minimap_present();
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    make_quad_vtx(q_mm_left, 80.f, 100.f, 420.f, 440.f, 0.f, 0.f);
+    vka_minimap_note_draw_wid(KTGL_WID_MINIMAP);
+    assert(sel_box_1080(fb, q_mm_left, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'm');
+    assert(g_vka_mm.hit_mm.x == 80 && g_vka_mm.hit_mm.y == 100 && g_vka_mm.hit_mm.w == 340);
+    assert(!g_vka_mm.pass_lhud_any);
+    vka_minimap_pass_end(1ull, &im);
     vka_minimap_present();
 }
 
@@ -1012,6 +1064,145 @@ static void test_zero_area_minimap_and_present_reset(void) {
     vka_minimap_pass_end(1ull, &im);
     vka_minimap_present();
     assert(g_vka_mm.cur_wid == 0u && g_vka_mm.cur_wid_bg == 0u);
+    g_vka_mm.fr_wid_seen = 0; g_vka_mm.prev_fr_wid_seen = 0;
+}
+
+static void test_menu_modal_blocks_tagged_and_untagged_scroll(void) {
+    float fb[64]; memset(fb, 0, sizeof fb);
+    fb[8 + 0] = 2.f / 1920.f; fb[8 + 5] = -2.f / 1080.f; fb[8 + 10] = 1.f;
+    fb[8 + 12] = -1.f; fb[8 + 13] = 1.f; fb[8 + 15] = 1.f;
+    init_id_m34(&fb[24]);
+    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
+    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
+    VkRect2D area = {{0, 0}, {1920u, 1080u}};
+    vtx_idx_pos q_q0[6], q_q1[6], q_q2[6], q_hd[6], q_panel[6], q_small_m[6], q_ht[6];
+    make_quad_vtx(q_q0, 1420.f, 470.f, 1520.f, 540.f, 0.f, 0.f);
+    make_quad_vtx(q_q1, 100.f, 120.f, 200.f, 220.f, 0.f, 0.f);
+    make_quad_vtx(q_q2, 1650.f, 800.f, 1750.f, 900.f, 0.f, 0.f);
+    make_quad_vtx(q_hd, 0.f, 0.f, 1920.f, 68.f, 0.f, 0.f);
+    make_quad_vtx(q_panel, 40.f, 80.f, 520.f, 920.f, 0.f, 0.f);
+    make_quad_vtx(q_small_m, 1410.f, 445.f, 1522.f, 557.f, 0.f, 0.f);
+    make_quad_vtx(q_ht, 50.f, 25.f, 94.f, 69.f, 0.f, 0.f);
+    nxhost_companion_minimap_enable(0); nxhost_companion_minimap_enable(1);
+    /* 1. Late header band sets prev_fr_menu_band so Frame 2 content before header stays on Display 0 */
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    vka_minimap_note_draw_wid(KTGL_WID_MENU);
+    assert(sel_box_1080(fb, q_hd, 6, 0u, 1u) == 0 && g_vka_mm.fr_menu_band == 1);
+    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    assert(g_vka_mm.pass_modal == 1);
+    vka_minimap_note_draw_wid(KTGL_WID_OBJECTIVE); assert(sel_box_1080(fb, q_q0, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == 'M');
+    vka_minimap_note_draw_wid(KTGL_WID_BTN_GUIDE); assert(sel_box_1080(fb, q_q1, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == 'M');
+    vka_minimap_note_draw_wid(KTGL_WID_MINIMAP); assert(sel_box_1080(fb, q_q2, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == 'M');
+    vka_minimap_note_draw_wid((uint8_t)(KTGL_WID_COMBO | KTGL_WID_FLAG_BG));
+    assert(sel_box_1080(fb, q_q1, 6, 0u, 1u) == 0 && vka_minimap_skip_draw() == 0 && g_vka_mm_tr.cls == 'M');
+    vka_minimap_note_draw_wid(0u);
+    assert(sel_box_1080(fb, q_q0, 6, 0u, 1u) == 0 && sel_box_1080(fb, q_q1, 6, 0u, 1u) == 0 && sel_box_1080(fb, q_q2, 6, 0u, 1u) == 0);
+    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    /* 2. Small battle MENU sprite (112x112) does not suppress battle capture; tall menu panel does; untagged stays on Display 0 */
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    assert(g_vka_mm.pass_modal == 0);
+    vka_minimap_note_draw_wid(KTGL_WID_MENU); assert(sel_box_1080(fb, q_small_m, 6, 0u, 1u) == 0 && g_vka_mm.pass_modal == 0);
+    vka_minimap_note_draw_wid(KTGL_WID_HEARTS); assert(sel_box_1080(fb, q_ht, 6, 0u, 1u) == 1);
+    vka_minimap_note_draw_wid(0u);
+    assert(sel_box_1080(fb, q_q1, 6, 0u, 1u) == 0 && sel_box_1080(fb, q_q0, 6, 0u, 1u) == 0 && sel_box_1080(fb, q_q2, 6, 0u, 1u) == 0);
+    vka_minimap_note_draw_wid(KTGL_WID_MENU); assert(sel_box_1080(fb, q_panel, 6, 0u, 1u) == 0 && g_vka_mm.pass_modal == 1);
+    vka_minimap_note_draw_wid(KTGL_WID_OBJECTIVE); assert(sel_box_1080(fb, q_q0, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == 'M');
+    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    g_vka_mm.fr_menu_band = 0; g_vka_mm.prev_fr_menu_band = 0;
+    g_vka_mm.fr_wid_seen = 0; g_vka_mm.prev_fr_wid_seen = 0;
+}
+
+static void test_menu_modal_opaque_multipass_and_onfirst(void) {
+    float fb[64]; memset(fb, 0, sizeof fb);
+    fb[8 + 0] = 2.f / 1920.f; fb[8 + 5] = -2.f / 1080.f; fb[8 + 10] = 1.f;
+    fb[8 + 12] = -1.f; fb[8 + 13] = 1.f; fb[8 + 15] = 1.f;
+    init_id_m34(&fb[24]);
+    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
+    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
+    VkRect2D area = {{0, 0}, {1920u, 1080u}};
+    vtx_idx_pos q_panel[6], q_cmod[6], q_zero[6], q_q0[6], q_q1[6];
+    make_quad_vtx(q_panel, 40.f, 80.f, 520.f, 920.f, 0.f, 0.f);
+    make_quad_vtx(q_cmod, 360.f, 180.f, 1560.f, 820.f, 0.f, 0.f);
+    make_quad_vtx(q_zero, 960.f, 540.f, 960.f, 540.f, 0.f, 0.f);
+    make_quad_vtx(q_q0, 1420.f, 470.f, 1520.f, 540.f, 0.f, 0.f);
+    make_quad_vtx(q_q1, 100.f, 120.f, 200.f, 220.f, 0.f, 0.f);
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    vka_minimap_note_draw_wid(KTGL_WID_MENU);
+    assert(sel_box_1080(fb, q_panel, 6, 0u, 0u) == 0 && g_vka_mm.pass_modal == 1);
+    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    vka_minimap_note_draw_wid(0u);
+    assert(sel_box_1080(fb, q_cmod, 6, 0u, 1u) == 0 && g_vka_mm.pass_modal == 1 && g_vka_mm.fr_modal == 1);
+    vka_minimap_pass_end(1ull, &im);
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    assert(g_vka_mm.pass_modal == 1);
+    vka_minimap_note_draw_wid(KTGL_WID_OBJECTIVE); assert(sel_box_1080(fb, q_q0, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == 'M');
+    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    nxhost_companion_stream_mode(2, VKA_MM_ON_FIRST); nxhost_companion_stream_mode(0, VKA_MM_ON_FIRST);
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    vka_minimap_note_draw_wid((uint8_t)(KTGL_WID_COMBO | KTGL_WID_FLAG_BG));
+    assert(sel_box_1080(fb, q_q1, 6, 0u, 1u) == 0 && vka_minimap_skip_draw() == 0);
+    vka_minimap_note_draw_wid(KTGL_WID_MINIMAP);
+    assert(sel_box_1080(fb, q_zero, 6, 0u, 1u) == 0 && vka_minimap_skip_draw() == 0);
+    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    nxhost_companion_stream_mode(2, VKA_MM_ON_SECOND); nxhost_companion_stream_mode(0, VKA_MM_ON_SECOND);
+    g_vka_mm.fr_menu_band = 0; g_vka_mm.prev_fr_menu_band = 0;
+    g_vka_mm.fr_wid_seen = 0; g_vka_mm.prev_fr_wid_seen = 0;
+}
+
+static void test_modal_stencil_stale_rect_and_inactive_meta(void) {
+    float fb[64]; memset(fb, 0, sizeof fb);
+    fb[8 + 0] = 2.f / 1920.f; fb[8 + 5] = -2.f / 1080.f; fb[8 + 10] = 1.f;
+    fb[8 + 12] = -1.f; fb[8 + 13] = 1.f; fb[8 + 15] = 1.f;
+    init_id_m34(&fb[24]);
+    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
+    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
+    VkRect2D area = {{0, 0}, {1920u, 1080u}};
+    vtx_idx_pos q_sten[6], q_band[6], q_ring[12];
+    make_quad_vtx(q_sten, 1480.f, 700.f, 1840.f, 1020.f, 0.f, 0.f);
+    make_quad_vtx(q_band, 0.f, 0.f, 1920.f, 72.f, 0.f, 0.f);
+    make_quad_vtx(&q_ring[0], 1440.f, 440.f, 1520.f, 520.f, 0.f, 0.f);
+    make_quad_vtx(&q_ring[6], 1440.f, 440.f, 1520.f, 520.f, 0.f, 0.f);
+    nxhost_companion_minimap_enable(0); nxhost_companion_minimap_enable(1);
+    nxhost_companion_stream_mode(0, VKA_MM_ON_NEITHER);
+    g_vka_mm.hit_obj = (vka_mm_rect){1420, 440, 480u, 96u};
+    g_vka_mm.hit_mm = (vka_mm_rect){1500, 740, 320u, 320u};
+    g_vka_mm.learn_mm_w = 1920u; g_vka_mm.learn_mm_h = 1080u;
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    vka_minimap_note_draw_wid(0u);
+    assert(sel_box_1080(fb, q_band, 6, 0u, 1u) == 0 && g_vka_mm.pass_modal == 1);
+    assert(g_vka_mm.hit_obj.w == 0u && g_vka_mm.hit_mm.w == 0u && g_vka_mm.learn_mm_w == 0u);
+    assert(sel_box_1080(fb, q_sten, 6, 1u, 1u) == 0);
+    assert(vka_minimap_skip_draw() == 0 && g_vka_mm.pass_mm_hit == 0 && g_vka_mm_tr.cls == 'M');
+    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    nxhost_companion_stream_mode(0, VKA_MM_ON_SECOND);
+    for (uint32_t k = 0u; k <= VKA_MM_TTL; k++) {
+        g_f += 2;
+        vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+        vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    }
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    vka_minimap_note_draw_wid(KTGL_WID_OBJECTIVE);
+    assert(sel_box_1080(fb, q_ring, 12, 0u, 1u) == 0);
+    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    g_vka_mm.obj.ready_w = 400u; g_vka_mm.obj.ready_h = 80u;
+    g_vka_mm.obj_ttl = 0u; g_vka_mm.saw_obj_frame = 0;
+    atomic_store_explicit(&g_vka_mm.obj.pending_valid, 0, memory_order_relaxed);
+    int32_t meta[4] = {1, 1, 0, 1};
+    assert(nxhost_companion_objective(NULL, 0, meta) == 0);
+    assert(meta[0] == 0 && meta[1] == 0 && meta[3] == 0);
+    g_vka_mm.obj.ready_w = 0u; g_vka_mm.obj.ready_h = 0u;
+    g_vka_mm.fr_menu_band = 0; g_vka_mm.prev_fr_menu_band = 0;
+    g_vka_mm.fr_wid_seen = 0; g_vka_mm.prev_fr_wid_seen = 0;
 }
 
 int main(void) {
@@ -1032,6 +1223,9 @@ int main(void) {
     test_travel_safely_subtitle_stays();
     test_world_ring_known_by_texture();
     test_minimap_variant_without_stencil();
+    test_menu_modal_blocks_tagged_and_untagged_scroll();
+    test_menu_modal_opaque_multipass_and_onfirst();
+    test_modal_stencil_stale_rect_and_inactive_meta();
     {
         uint8_t sa = 1u, da = 0u, oa = 0u, mk = 0x7u;
         assert(vka_hud_override_blend(1u, 6u, 7u, 0u, &sa, &da, &oa, &mk) == 1);

@@ -1,3 +1,4 @@
+#define KTGL_AOI_CALLOUT 1
 #define _GNU_SOURCE
 /* Host unit tests for ktgl_wid_classify.h across AoI and AoC ScreenLayout/Pane graphs. */
 #include <assert.h>
@@ -34,6 +35,7 @@ static int g_mock_enabled = 0;
 static uint8_t g_mock_wid = 0;
 void dm_nvn_enable_wid(void) { g_mock_enabled++; }
 void dm_nvn_set_wid(uint8_t w) { g_mock_wid = w; }
+void dm_nvn_set_pane_id(uint32_t id) { (void)id; }
 
 typedef struct {
     _Alignas(16) uint8_t raw[0x140];
@@ -902,7 +904,183 @@ static void test_page_cache_and_mprotect_guard(void) {
     assert(munmap(pg, 4096u) == 0);
 }
 
+static void test_worldmap_nested_menu_priority(void) {
+    _Alignas(16) uint8_t sl[0x380] = {0}, hm_sl[0x380] = {0};
+    uintptr_t vt = 0x20000ULL;
+    SynPane r_p, d_all, d_wmap, w_q, mis, dst, kg, hrt, pic, hm_r, hm_all, hm_b, hm_map;
+    const void *rp = &r_p, *hrp = &hm_r;
+    memcpy(sl, &vt, sizeof vt);
+    memcpy(sl + KTGL_SL_OFF_ROOT_PANE, &rp, sizeof rp);
+    memcpy(hm_sl, &vt, sizeof vt);
+    memcpy(hm_sl + KTGL_SL_OFF_ROOT_PANE, &hrp, sizeof hrp);
+    syn_init(&r_p, "NULL_root", NULL, sl);
+    syn_init(&d_all, "NULL_all", &r_p, sl);
+    syn_init(&d_wmap, "NULL_wmap_group", &d_all, sl);
+    syn_init(&w_q, "wmap_quest_list", &d_wmap, sl);
+    syn_init(&mis, "TEXT22_mission", &d_all, sl);
+    syn_init(&dst, "btl_icon_marker_destination", &d_all, sl);
+    syn_init(&kg, "db_keyguide", &d_all, sl);
+    syn_init(&hrt, "common_parts_heart_00", &d_all, sl);
+    syn_init(&pic, "PIC_icon_quest_01", &d_all, sl);
+    syn_add_child(&r_p, &d_all);
+    syn_add_child(&d_all, &d_wmap);
+    syn_add_child(&d_wmap, &w_q);
+    syn_add_child(&d_all, &mis);
+    syn_add_child(&d_all, &dst);
+    syn_add_child(&d_all, &kg);
+    syn_add_child(&d_all, &hrt);
+    syn_add_child(&d_all, &pic);
+    assert(ktgl_classify_pane(&mis, &g_tb) == KTGL_WID_MENU);
+    assert(ktgl_classify_pane(&dst, &g_tb) == KTGL_WID_MENU);
+    assert(ktgl_classify_pane(&kg, &g_tb) == KTGL_WID_MENU);
+    assert(ktgl_classify_pane(&hrt, &g_tb) == KTGL_WID_MENU);
+    assert(ktgl_classify_pane(&pic, &g_tb) == KTGL_WID_MENU);
+
+    syn_init(&hm_r, "NULL_root", NULL, hm_sl);
+    syn_init(&hm_all, "NULL_all", &hm_r, hm_sl);
+    syn_init(&hm_b, "hyrulemap_base", &hm_all, hm_sl);
+    syn_init(&hm_map, "btl_icon_map", &hm_all, hm_sl);
+    syn_add_child(&hm_r, &hm_all);
+    syn_add_child(&hm_all, &hm_b);
+    syn_add_child(&hm_all, &hm_map);
+    assert(ktgl_classify_pane(&hm_map, &g_tb) == KTGL_WID_MENU);
+
+    _Alignas(16) uint8_t sub_sl[0x380] = {0}, gen_sl[0x380] = {0};
+    SynPane gen_r, sub_r, sub_wmap, sub_mis, ws1, ws2;
+    const void *grp = &gen_r, *srp = &sub_r;
+    memcpy(gen_sl, &vt, sizeof vt); memcpy(gen_sl + KTGL_SL_OFF_ROOT_PANE, &grp, sizeof grp);
+    memcpy(sub_sl, &vt, sizeof vt); memcpy(sub_sl + KTGL_SL_OFF_ROOT_PANE, &srp, sizeof srp);
+    syn_init(&gen_r, "NULL_root", NULL, gen_sl);
+    syn_init(&sub_r, "NULL_sub", &gen_r, sub_sl);
+    syn_init(&sub_wmap, "wmap_main", &sub_r, sub_sl);
+    syn_init(&sub_mis, "TEXT22_mission", &sub_r, sub_sl);
+    syn_add_child(&gen_r, &sub_r);
+    syn_add_child(&sub_r, &sub_wmap);
+    syn_add_child(&sub_r, &sub_mis);
+    assert(ktgl_classify_pane(&sub_mis, &g_tb) == KTGL_WID_MENU);
+    syn_init(&ws1, "icon_weaponskill", NULL, NULL);
+    syn_init(&ws2, "PIC_icon_weaponskill", NULL, NULL);
+    assert(ktgl_classify_pane(&ws1, &g_tb) == KTGL_WID_MENU);
+    assert(ktgl_classify_pane(&ws2, &g_tb) == KTGL_WID_MENU);
+}
+
+static void test_cache_epoch_and_span_gen(void) {
+    ktgl_ui_tag_reset_for_test();
+    ktgl_ui_tag_set_bounds_for_test(g_tb);
+    g_mock_wid = 0u;
+    uint8_t sl[0x380] = {0};
+    SynPane r_p, d_all, ch, mis;
+    uintptr_t vt = 0x20000ULL;
+    const void *rp = &r_p;
+    memcpy(sl, &vt, sizeof vt);
+    memcpy(sl + KTGL_SL_OFF_ROOT_PANE, &rp, sizeof rp);
+    syn_init(&r_p, "NULL_root", NULL, sl);
+    syn_init(&d_all, "NULL_all", &r_p, sl);
+    syn_init(&ch, "battle_bg", &d_all, sl);
+    syn_init(&mis, "TEXT22_mission", &d_all, sl);
+    syn_add_child(&r_p, &d_all);
+    syn_add_child(&d_all, &ch);
+    syn_add_child(&d_all, &mis);
+    KtglWidCache cache = {0};
+    assert(ktgl_classify_pane_cached(&mis, &g_tb, &cache) == KTGL_WID_OBJECTIVE);
+    const char *hm_name = "hyrulemap_base";
+    memcpy(ch.raw + KTGL_PANE_OFF_NAME, &hm_name, sizeof hm_name);
+    assert(ktgl_classify_pane_cached(&mis, &g_tb, &cache) == KTGL_WID_OBJECTIVE);
+    (void)ktgl_pg_bump_epoch();
+    assert(ktgl_classify_pane_cached(&mis, &g_tb, &cache) == KTGL_WID_MENU);
+
+    _Alignas(16) uint8_t mgr[0x80] = {0}, prod[0x4100] = {0}, cons[0x4100] = {0}, ch1[256];
+    uintptr_t pp = (uintptr_t)prod, sr = (uintptr_t)cons - 0x10u, cp = (uintptr_t)cons, c1 = (uintptr_t)ch1;
+    uintptr_t c1_32 = c1 + 32u, c1_128 = c1 + 128u;
+    memcpy(mgr + 0x40u, &pp, sizeof pp);
+    memcpy(prod + 0x3fb0u, &sr, sizeof sr);
+    memcpy(prod + 0x4050u, &c1, sizeof c1);
+    memcpy(prod + 0x4048u, &c1_32, sizeof c1_32);
+    SynPane p_obj, p_mm;
+    syn_init(&p_obj, "battle_parts_main_misson_info", NULL, NULL);
+    syn_init(&p_mm, "PANE_NULL_MINIMAP", NULL, NULL);
+    SynNode n_obj = {.vt = 0x20000ULL, .pane = &p_obj}, n_mm = {.vt = 0x20000ULL, .pane = &p_mm};
+    ktgl_aoi_on_pane((uintptr_t)&p_obj, 0u, 0u); ktgl_aoi_on_submit((uintptr_t)&n_obj, (uintptr_t)&n_obj, 0u);
+    ktgl_aoi_on_pane((uintptr_t)&p_mm, 0u, 0u); ktgl_aoi_on_submit((uintptr_t)&n_mm, (uintptr_t)&n_mm, 0u);
+    ktgl_aoi_mgr_enter((uintptr_t)mgr, 0u, 0u);
+    assert(ktgl_aoi_pre_node((uintptr_t)&n_obj, (uintptr_t)mgr, 0u) == 0u);
+    assert(ktgl_aoi_rollover(c1, c1_128, pp) == 0u);
+    assert(ktgl_aoi_mgr_exit((uintptr_t)mgr, 0u, 0u) == 0u);
+    assert(ktgl_aoi_cons_cmd(c1 + 40u, cp, 0u) == 0u && g_mock_wid == KTGL_WID_OBJECTIVE);
+
+    memcpy(prod + 0x4048u, &c1_32, sizeof c1_32);
+    ktgl_aoi_mgr_enter((uintptr_t)mgr, 0u, 0u);
+    assert(ktgl_aoi_pre_node((uintptr_t)&n_mm, (uintptr_t)mgr, 0u) == 0u);
+    assert(ktgl_aoi_rollover(c1, c1_128, pp) == 0u);
+    assert(ktgl_aoi_mgr_exit((uintptr_t)mgr, 0u, 0u) == 0u);
+    assert(ktgl_aoi_cons_cmd(c1 + 40u, cp, 0u) == 0u && g_mock_wid == KTGL_WID_MINIMAP);
+}
+
+static void test_recorded_hud_sources(void) {
+    SynPane container, child, nested;
+    syn_init(&container, "NULL_weak_chance", NULL, NULL);
+    syn_init(&child, "NULL_flash_gauge_attribute", &container, NULL);
+    syn_init(&nested, "PIC_gauge_attribute_flare", &child, NULL);
+    assert(ktgl_classify_pane(&nested, &g_tb) == KTGL_WID_WORLD_MARKER);
+    syn_init(&container, "NULL_current_battery", NULL, NULL);
+    syn_init(&child, "NULL_full_effect", &container, NULL);
+    syn_init(&nested, "WIN_glow", &child, NULL);
+    assert(ktgl_classify_pane(&nested, &g_tb) == KTGL_WID_BATTERIES);
+    syn_init(&container, "NULL_lv_exp", NULL, NULL);
+    syn_init(&child, "NULL_offset", &container, NULL);
+    syn_init(&nested, "PIC_gauge_exp", &child, NULL);
+    assert(ktgl_classify_pane(&nested, &g_tb) == KTGL_WID_KO_COUNT);
+    syn_init(&nested, "WIN_glow", NULL, NULL);
+    assert(ktgl_classify_pane(&nested, &g_tb) == KTGL_WID_NONE);
+}
+
+static void test_flight_panel_sources(void) {
+    SynPane root, sky, battery, frame, ground, heart;
+    syn_init(&root, "NULL_root", NULL, NULL);
+    syn_init(&sky, "battle_parts_main_gauge_zonaugear_sky_ZL", &root, &root);
+    syn_init(&battery, "PIC_base_battery", &root, &root);
+    syn_init(&frame, "btl_parts_base_zr", &root, &root);
+    syn_add_child(&root, &sky);
+    syn_add_child(&root, &battery);
+    syn_add_child(&root, &frame);
+    assert(ktgl_classify_pane(&battery, &g_tb) == KTGL_WID_WORLD_MARKER);
+    assert(ktgl_classify_pane(&frame, &g_tb) == KTGL_WID_WORLD_MARKER);
+    syn_init(&ground, "PIC_base_battery", NULL, NULL);
+    assert(ktgl_classify_pane(&ground, &g_tb) == KTGL_WID_BATTERIES);
+    syn_init(&heart, "PIC_btl_parts_heart_on_l", &root, &root);
+    syn_add_child(&root, &heart);
+    assert(ktgl_classify_pane(&heart, &g_tb) == KTGL_WID_HEARTS);
+    assert(ktgl_classify_pane(&battery, &g_tb) == KTGL_WID_BATTERIES);
+}
+
+static void test_map_callout(void) {
+    SynPane msg, line, branch, shadow, panes[7];
+    syn_init(&msg, "NULL_msg", NULL, NULL);
+    syn_init(&line, "NULL_line", &msg, NULL);
+    syn_init(&branch, "NULL_line1", &line, NULL);
+    syn_init(&shadow, "NULL_line1_sh", &line, NULL);
+    syn_init(&panes[0], "WIN_base", &msg, NULL);
+    syn_init(&panes[1], "WIN_flare", &msg, NULL);
+    syn_init(&panes[2], "PIC_ext_still_face_000_00", &msg, NULL);
+    syn_init(&panes[3], "TEXT24_content", &msg, NULL);
+    syn_init(&panes[4], "WIN_line0", &line, NULL);
+    syn_init(&panes[5], "WIN_line1", &branch, NULL);
+    syn_init(&panes[6], "WIN_line1_sh", &shadow, NULL);
+    for (unsigned i = 0; i < 4; ++i) syn_add_child(&msg, &panes[i]);
+    assert(ktgl_classify_pane(&panes[0], &g_tb) == KTGL_WID_NONE);
+    syn_add_child(&msg, &line);
+    for (unsigned i = 0; i < 7; ++i)
+        assert(ktgl_classify_pane(&panes[i], &g_tb) == (i < 4 ? KTGL_WID_MM_LABEL : KTGL_WID_MM_LINK));
+    syn_init(&panes[2], "PIC_ext_icon", &msg, NULL);
+    assert(ktgl_classify_pane(&panes[2], &g_tb) == KTGL_WID_MM_LABEL);
+    syn_init(&panes[0], "TEXT28_vmes_3line", &msg, NULL);
+    assert(ktgl_classify_pane(&panes[0], &g_tb) == KTGL_WID_SPEECH);
+}
+
 int main(void) {
+    test_map_callout();
+    test_recorded_hud_sources();
+    test_flight_panel_sources();
     test_prot_none_guard();
     test_all_widget_classes();
     test_menu_override_and_fallbacks();
@@ -920,6 +1098,8 @@ int main(void) {
     test_rollover_mid_node_and_va_reuse();
     test_world_wheel_and_zero_non_evict();
     test_page_cache_and_mprotect_guard();
+    test_worldmap_nested_menu_priority();
+    test_cache_epoch_and_span_gen();
     printf("ktgl_wid_classify: PASS\n");
     return 0;
 }
