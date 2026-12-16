@@ -1456,6 +1456,8 @@ static uint8_t *cmd_alloc(cmd_t *o, uint32_t size) { return cmd_alloc_keep(o, si
 // 8-byte BEGIN on each of several hundred recordings a model came out a 4 KB page over its resource size table entry
 static _Atomic int g_dm_wid_active;
 static __thread uint8_t t_dm_cur_wid;
+static __thread uint32_t t_dm_cur_pane_id;
+void dm_nvn_set_pane_id(uint32_t id) { t_dm_cur_pane_id = id; }
 void dm_nvn_enable_wid(void) { atomic_store_explicit(&g_dm_wid_active, 1, memory_order_release); }
 void dm_nvn_set_wid(uint8_t w) { t_dm_cur_wid = w; }
 uint8_t dm_nvn_cur_wid(void) { return t_dm_cur_wid; }
@@ -1463,7 +1465,7 @@ NVN(nvnCommandBufferBeginRecording, void, NVNcommandBuffer *c) {
     cmd_t *o = CB(c);
     if (o->recording) LOG("[RED] BeginRecording re-entered");
     o->recording = 2;   // 2: recording, no command yet (cmd_alloc sets begin)
-    o->last_wid = 0xffu;
+    o->last_wid = 0xffu; o->last_pane_id = UINT32_MAX;
 }
 NVN(nvnCommandBufferEndRecording, NVNcommandHandle, NVNcommandBuffer *c) {
     cmd_t *o = CB(c);
@@ -1474,7 +1476,7 @@ NVN(nvnCommandBufferEndRecording, NVNcommandHandle, NVNcommandBuffer *c) {
 NVN(nvnCommandBufferIsRecording, NVNboolean, const NVNcommandBuffer *c) { return ((const cmd_t *)c)->recording != 0; }
 NVN(nvnCommandBufferCopyCommands, void, NVNcommandBuffer *c, int n, const NVNcommandHandle *h) {
     for (int i = 0; i < n; i++) { uint8_t *p = cmd_alloc(CB(c), 16); put_hdr(p, OP_CALL, 16); memcpy(p + 8, &h[i], 8); }
-    CB(c)->last_wid = 0xffu;
+    CB(c)->last_wid = 0xffu; CB(c)->last_pane_id = UINT32_MAX;
 }
 NVN(nvnCommandBufferSignalEvent, void, NVNcommandBuffer *c, const NVNevent *e, NVNeventSignalMode m, NVNeventSignalLocation loc, int flags, uint32_t v) {
     (void)loc; (void)flags;
@@ -1518,9 +1520,10 @@ static void *rec(NVNcommandBuffer *c, uint32_t op, size_t payload) {
 static inline void rec_ui_tag(NVNcommandBuffer *c) {
     if (!atomic_load_explicit(&g_dm_wid_active, memory_order_relaxed)) return;
     cmd_t *o = CB(c); uint8_t w = t_dm_cur_wid;
-    if (o->last_wid == w) return;
-    o->last_wid = w;
-    *REC(c, OP_UI_TAG, p_ui_tag) = (p_ui_tag){w, 0u};
+    uint32_t pane_id = t_dm_cur_pane_id;
+    if (o->last_wid == w && o->last_pane_id == pane_id) return;
+    o->last_wid = w; o->last_pane_id = pane_id;
+    *REC(c, OP_UI_TAG, p_ui_tag) = (p_ui_tag){w, pane_id};
 }
 
 // Binding records with arrays are allocated by the actual count: prefix fields + n elements (the replay side reads only the first n). Previously they were recorded at fixed length for the maximum count (bind vertex buffers 272 bytes, bind textures / samplers 280 bytes,

@@ -143,7 +143,7 @@ static void vka_state_op_scalar(vka_dstate *d, uint32_t op, const void *a, int f
     case OP_PRIM_RESTART: if (!fast || memcmp(&d->restart, a, sizeof d->restart)) { d->restart = *(const p_prim_restart *)a; d->bind_gen++; } break;
     case OP_RAST_DISCARD: { int on = ((const p_rast_discard *)a)->on;
         if (!fast || d->rast_discard != on) { d->rast_discard = on; d->bind_gen++; } break; }
-    case OP_UI_TAG: d->ui_wid = (uint8_t)((const p_ui_tag *)a)->wid; break;
+    case OP_UI_TAG: d->ui_wid = (uint8_t)((const p_ui_tag *)a)->wid; d->ui_pane_id = ((const p_ui_tag *)a)->pad; break;
     default: break;
     }
 }
@@ -3034,6 +3034,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
             vka_minimap_note_draw_tex(mm_tex);
         }
         vka_minimap_note_draw_wid(d->ui_wid);
+        vka_minimap_note_draw_pane_id(d->ui_pane_id);
         if (vka_minimap_select_target(g_cb, d, mm_vin, dw, di, mesh, ind, d->ds.st,
                 (R.df != VK_FORMAT_UNDEFINED && d->ds.dt), k.att[0].mask, k.att[0].en)) {
             if (RUN.open) inst_close();

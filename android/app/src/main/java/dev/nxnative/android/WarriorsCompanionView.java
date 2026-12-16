@@ -42,7 +42,7 @@ final class WarriorsCompanionView extends View {
         super.onDraw(canvas);
         boolean moving = draw.drawAll(canvas, model, art.backdrop(), art.filter(), art.glyph(),
                 art.borderFrieze(), art.borderEdge(), art.borderSide(),
-                art.minimap(), art.objective(), art.leftHud(),
+                art.minimap(), art.mapAlert(), art.mapAlertTop(), art.objective(), art.leftHud(),
                 getWidth(), getHeight(), SystemClock.elapsedRealtime());
         if (moving) postInvalidateOnAnimation();
     }

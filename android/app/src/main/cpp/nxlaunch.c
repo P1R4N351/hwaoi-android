@@ -648,6 +648,8 @@ int nxhost_companion_fire(int action_id);
 void nxhost_companion_abort_seq(void);
 #pragma weak nxhost_companion_pin
 int nxhost_companion_pin(int op, int slot, const char *label);
+#pragma weak nxhost_companion_map_alert
+int nxhost_companion_map_alert(uint8_t *rgba_out, int max_bytes, int32_t meta[5]);
 #pragma weak nxhost_companion_minimap
 int nxhost_companion_minimap(uint8_t *rgba_out, int max_bytes, int32_t meta[5]);
 #pragma weak nxhost_companion_minimap_cycle
@@ -759,6 +761,12 @@ static jint companion_read_buf(
     for (int i = 0; i < nmeta; i++) jm[i] = (jint)m[i];
     (*env)->SetIntArrayRegion(env, meta, 0, nmeta, jm);
     return updated ? 1 : 0;
+}
+
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_companionMapAlert(
+        JNIEnv *env, jclass cls, jbyteArray rgba, jintArray meta) {
+    (void)cls;
+    return nxhost_companion_map_alert ? companion_read_buf(env, rgba, meta, 5, nxhost_companion_map_alert, NULL, 0) : 0;
 }
 
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_companionObjective(
