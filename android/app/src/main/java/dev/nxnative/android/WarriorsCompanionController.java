@@ -50,7 +50,10 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
     private WarriorsCompanionView presView, drawerView;
     private final byte[] alertBytes = new byte[640 * 256 * 4];
     private final int[] alertMeta = new int[5];
-    private Bitmap alertBmp;
+    private Bitmap alertBmp, pickupBmp;
+    private static final int PICKUP_MAX_W = 1024, PICKUP_MAX_H = 384;
+    private final byte[] pickupBytes = new byte[PICKUP_MAX_W * PICKUP_MAX_H * 4];
+    private final int[] pickupMeta = new int[4];
     private Bitmap minimapBmp, objBmp, lhudBmp;
     private int presDisplayId = -1, lastPublishedTab = -1;
     private boolean started, resumed, closed, drawerOpen;
@@ -319,14 +322,18 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
             else { minimapMeta[2] = 0; art.setMinimap(null); clearMapAlert(); }
             if (model.onSecond(WarriorsCompanionModel.STREAM_OBJECTIVE)) pollObjectiveStream();
             else { objMeta[2] = 0; art.setObjective(null); }
-            if (model.onSecond(WarriorsCompanionModel.STREAM_HUD)) pollLeftHudStream();
-            else { lhudMeta[2] = 0; art.setLeftHud(null); }
+            if (model.onSecond(WarriorsCompanionModel.STREAM_HUD)) {
+                pollLeftHudStream();
+                pollPickupStream();
+            }
+            else { lhudMeta[2] = 0; art.setLeftHud(null); clearPickup(); }
         } else {
             Native.companionMinimapEnable(false);
             minimapMeta[2] = 0; objMeta[2] = 0; lhudMeta[2] = 0;
             art.setMinimap(null); clearMapAlert();
             art.setObjective(null);
             art.setLeftHud(null);
+            clearPickup();
         }
         syncArtFlags();
         syncPublishedTab();
@@ -390,6 +397,24 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
             art.setObjective(null);
         } else if (got == 1 && ow > 0 && ow <= 1152 && oh > 0 && oh <= 288 && ow * oh * 4 <= objBytes.length) {
             art.setObjective(cropObjective(objBytes, ow, oh));
+        }
+    }
+
+    private void clearPickup() {
+        pickupMeta[2] = 0;
+        art.setPickup(null);
+    }
+
+    private void pollPickupStream() {
+        int got = Native.companionPickup(pickupBytes, pickupMeta);
+        int w = pickupMeta[0], h = pickupMeta[1];
+        if (pickupMeta[3] == 0 || w <= 0 || w > PICKUP_MAX_W || h <= 0 || h > PICKUP_MAX_H) {
+            clearPickup();
+        } else if (got == 1) {
+            if (pickupBmp == null || pickupBmp.getWidth() != w || pickupBmp.getHeight() != h)
+                pickupBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            pickupBmp.copyPixelsFromBuffer(ByteBuffer.wrap(pickupBytes, 0, w * h * 4));
+            art.setPickup(pickupBmp);
         }
     }
 
@@ -498,6 +523,8 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
         art.setMinimap(null); clearMapAlert();
         art.setObjective(null);
         art.setLeftHud(null);
+        clearPickup();
+        pickupBmp = null;
         alertBmp = null;
         minimapBmp = null;
         objBmp = null;

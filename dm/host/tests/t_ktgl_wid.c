@@ -1077,7 +1077,26 @@ static void test_map_callout(void) {
     assert(ktgl_classify_pane(&panes[0], &g_tb) == KTGL_WID_SPEECH);
 }
 
+static void test_pickup_notification_ancestry(void) {
+    SynPane root, menu, toast, text, icon, backdrop, shop, balance;
+    syn_init(&root, "NULL_root", NULL, NULL);
+    syn_init(&menu, "WIN_base_status_menu", &root, &root);
+    syn_init(&toast, "NULL_win_rupee", &root, &root);
+    syn_add_child(&root, &menu);
+    syn_add_child(&root, &toast);
+    syn_init(&text, "TEXT24_get_item", &toast, &root);
+    syn_init(&icon, "PIC_ext_stl", &toast, &root);
+    syn_init(&backdrop, "PIC_cmn_parts", &toast, &root);
+    assert(ktgl_classify_pane(&text, &g_tb) == KTGL_WID_PICKUP);
+    assert(ktgl_classify_pane(&icon, &g_tb) == KTGL_WID_PICKUP);
+    assert(ktgl_classify_pane(&backdrop, &g_tb) == KTGL_WID_PICKUP);
+    syn_init(&shop, "NULL_shop_menu", NULL, NULL);
+    syn_init(&balance, "TEXT32_num_rupee", &shop, &shop);
+    assert(ktgl_classify_pane(&balance, &g_tb) == KTGL_WID_MENU);
+}
+
 int main(void) {
+    test_pickup_notification_ancestry();
     test_map_callout();
     test_recorded_hud_sources();
     test_flight_panel_sources();

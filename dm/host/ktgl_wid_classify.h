@@ -612,6 +612,9 @@ static inline uint8_t ktgl_classify_pane_snap(
     const void *pane_sl = ktgl_snap_ptr(snap0, KTGL_PANE_OFF_OWNER_SL);
     const void *root_sl = NULL, *p = pane;
     uint8_t top_pri = 0u, bot_wid = 0u, md_hit = 0u, has_allies = 0u;
+#ifdef KTGL_AOI_CALLOUT
+    int pickup = 0;
+#endif
     for (uint32_t hop = 0u; hop < KTGL_MAX_HOPS && p; hop++) {
         uint8_t hbuf[KTGL_PANE_MIN_SIZE];
         const uint8_t *hsnap = hop == 0u ? snap0 : hbuf;
@@ -619,6 +622,9 @@ static inline uint8_t ktgl_classify_pane_snap(
         root_sl = ktgl_snap_ptr(hsnap, KTGL_PANE_OFF_OWNER_SL);
         char nm[96];
         if (ktgl_snap_name(hsnap, b, nm, sizeof nm)) {
+#ifdef KTGL_AOI_CALLOUT
+            pickup |= !strcmp(nm, "NULL_win_rupee");
+#endif
             uint8_t m = ktgl_match_menu(nm);
             if (!m) m = ktgl_match_top_nonmenu(nm);
             if (m) top_pri = ktgl_pick_top(top_pri, m);
@@ -633,6 +639,11 @@ static inline uint8_t ktgl_classify_pane_snap(
         }
         p = ktgl_snap_ptr(hsnap, KTGL_PANE_OFF_PARENT);
     }
+#ifdef KTGL_AOI_CALLOUT
+    /* This battle toast can share an owner layout with menu-tagged panes.
+     * Its ancestry is specific, while explicit menu ancestors still win. */
+    if (pickup && !top_pri) return KTGL_WID_PICKUP;
+#endif
     if (top_pri == KTGL_WID_MENU || ktgl_root_sl_has_menu(root_sl, b)
             || (pane_sl != root_sl && ktgl_root_sl_has_menu(pane_sl, b))) {
         return KTGL_WID_MENU;

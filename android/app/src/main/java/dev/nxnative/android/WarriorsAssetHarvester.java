@@ -41,6 +41,9 @@ final class WarriorsAssetHarvester {
     private volatile String source = "NONE";
     private volatile boolean scanning, suppressed;
 
+    private volatile Bitmap pickup;
+    Bitmap pickup() { return pickup; }
+    void setPickup(Bitmap bmp) { pickup = bmp; }
     private volatile Bitmap mapAlert;
     private volatile boolean mapAlertTop;
     Bitmap mapAlert() { return mapAlert; }

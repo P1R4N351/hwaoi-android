@@ -15,6 +15,7 @@ enum {
     VKA_MM_MAX_SIDE = 768u,
     VKA_MM_SAVE_MAX_W = 2560u,
     VKA_MM_SAVE_MAX_H = 1440u,
+    VKA_PICKUP_MAX_W = 1024u, VKA_PICKUP_MAX_H = 384u,
     VKA_OBJ_MAX_W = 1024u,
     VKA_OBJ_MAX_H = 288u,
     VKA_LHUD_MAX_W = 640u,
@@ -56,8 +57,11 @@ typedef struct {
 
 static struct {
     pthread_mutex_t mu;
-    vka_mm_stream mm, obj, lhud, alert;
-    vka_mm_rect hit_alert;
+    vka_mm_stream mm, obj, lhud, alert, pickup;
+    vka_mm_rect hit_alert, hit_pickup;
+    int saw_pickup;
+    _Atomic unsigned pickup_ttl, pickup_epoch;
+    unsigned pickup_slot_epoch[VKA_MM_SLOTS];
     int alert_top[VKA_MM_SLOTS], saw_alert;
     _Atomic unsigned alert_ttl, alert_epoch;
     unsigned alert_slot_epoch[VKA_MM_SLOTS];
@@ -104,6 +108,7 @@ static struct {
     float mm_tbox[4];
 } g_vka_mm = {
     .mu = PTHREAD_MUTEX_INITIALIZER,
+    .pickup = { .slot_bytes = VKA_PICKUP_MAX_W * VKA_PICKUP_MAX_H * 4u, .pending_slot = -1, .ready_slot = -1 },
     .alert = { .slot_bytes = 640u * 256u * 4u, .pending_slot = -1, .ready_slot = -1 },
     .mm = { .slot_bytes = VKA_MM_BUF_BYTES, .pending_slot = -1, .ready_slot = -1 },
     .obj = { .slot_bytes = VKA_OBJ_BUF_BYTES, .pending_slot = -1, .ready_slot = -1 },
@@ -325,7 +330,7 @@ static int vka_mm_is_center_reset(const float *mn, const float *mx, float w) {
 static inline void vka_minimap_note_draw_pane_id(uint32_t id) { g_vka_mm.cur_pane_id = id; }
 static void vka_minimap_note_draw_wid(uint8_t wid) {
     uint8_t base = wid & 0x7fu;
-    g_vka_mm.cur_wid = base <= KTGL_WID_MM_LINK ? base : 0u;
+    g_vka_mm.cur_wid = base <= KTGL_WID_PICKUP ? base : 0u;
     g_vka_mm.cur_wid_bg = (wid & (uint8_t)KTGL_WID_FLAG_BG) != 0u && g_vka_mm.cur_wid != 0u;
 }
 
@@ -375,7 +380,7 @@ static void vka_minimap_pass_begin(
     uint64_t fr = vka_frame();
     if (g_vka_mm.hud_cleared_frame == fr && g_vka_mm.hud_cleared_im == im->img) g_vka_mm.pass_hud_cleared = 1;
     if (g_vka_mm.hud_state_frame != fr || g_vka_mm.hud_state_im != im->img) {
-        g_vka_mm.hit_alert = (vka_mm_rect){0};
+        g_vka_mm.hit_alert = g_vka_mm.hit_pickup = (vka_mm_rect){0};
         g_vka_mm.pass_mm_hit = 0; g_vka_mm.pass_mm_square = 0; g_vka_mm.mm_tbox_init = 0; g_vka_mm.pass_obj_hit = 0; g_vka_mm.obj_bounds_init = 0;
         g_vka_mm.pass_obj_icon = 0; g_vka_mm.pass_obj_pill = 0; g_vka_mm.pass_obj_text = 0; g_vka_mm.cand_obj_text = 0;
         g_vka_mm.obj_icon_cx = 0.f; g_vka_mm.obj_icon_core_w = 0.f;
@@ -419,7 +424,7 @@ static void vka_mm_clear_hud_img(VkCommandBuffer cb) {
 enum { VKA_MM_ON_SECOND = 0, VKA_MM_ON_FIRST = 1, VKA_MM_ON_NEITHER = 2 };
 
 static int vka_mm_cls_mode(char cls) {
-    int i = (cls == 'm' || cls == 'S') ? 0 : cls == 'o' ? 1 : cls == 'l' ? 2 : -1;
+    int i = (cls == 'm' || cls == 'S') ? 0 : cls == 'o' ? 1 : (cls == 'l' || cls == 'p') ? 2 : -1;
     return i < 0 ? VKA_MM_ON_SECOND : atomic_load_explicit(&g_vka_mm.stream_mode[i], memory_order_relaxed);
 }
 
@@ -1056,6 +1061,8 @@ static void vka_mm_clear_learned_state(void) {
     g_vka_mm.mm_ttl = 0u; g_vka_mm.obj_ttl = 0u; g_vka_mm.lhud_ttl = 0u;
     if (g_vka_mm.alert_ttl || g_vka_mm.saw_alert) ++g_vka_mm.alert_epoch;
     g_vka_mm.hit_alert = zero; g_vka_mm.alert_ttl = 0; g_vka_mm.saw_alert = 0;
+    if (g_vka_mm.pickup_ttl || g_vka_mm.saw_pickup) ++g_vka_mm.pickup_epoch;
+    g_vka_mm.hit_pickup = zero; g_vka_mm.pickup_ttl = 0; g_vka_mm.saw_pickup = 0;
     g_vka_mm.hit_mm = zero; g_vka_mm.hit_obj = zero; g_vka_mm.prev_hit_obj = zero;
     g_vka_mm.learn_mm_w = 0u; g_vka_mm.learn_mm_h = 0u;
     g_vka_mm.learn_mm_cx = 0; g_vka_mm.learn_mm_cy = 0; g_vka_mm.learn_mm_half = 0;
@@ -1235,27 +1242,40 @@ static void vka_mm_note_tagged_menu(
     if (inset_band || menu_panel) vka_mm_mark_modal_band();
 }
 
+static int vka_mm_grow_overlay(vka_mm_rect *crop, vka_mm_stream *stream,
+        int max_w, int max_h, const float *mn, const float *mx) {
+    float left = fmaxf(0.f, mn[0]), top = fmaxf(0.f, mn[1]);
+    float right = fminf(mx[0], (float)g_vka_mm.pass_w);
+    float bottom = fminf(mx[1], (float)g_vka_mm.pass_h);
+    if (!(right > left && bottom > top)) return 0;
+    int x = (int)floorf(left), y = (int)floorf(top);
+    int x1 = (int)ceilf(right), y1 = (int)ceilf(bottom);
+    if (crop->w) {
+        if (crop->x < x) x = crop->x;
+        if (crop->y < y) y = crop->y;
+        if (crop->x + (int)crop->w > x1) x1 = crop->x + (int)crop->w;
+        if (crop->y + (int)crop->h > y1) y1 = crop->y + (int)crop->h;
+    }
+    if (x1 - x > max_w || y1 - y > max_h || !vka_mm_ensure_stream_ring(stream)) return 0;
+    *crop = (vka_mm_rect){x, y, (uint32_t)(x1 - x), (uint32_t)(y1 - y)};
+    return 1;
+}
+
 /* Connector pixels share the map attachment. Only the external label
  * gets a second readback, leaving the learned square and its scale intact. */
 static int vka_mm_callout(VkCommandBuffer cb, uint8_t wid, int hb, const float *mn, const float *mx) {
     if (!g_vka_mm.pass_mm_hit || !hb) return -1;
-    if (wid == KTGL_WID_MM_LABEL && vka_mm_cls_mode('m') == VKA_MM_ON_SECOND) {
-        vka_mm_rect r = g_vka_mm.hit_alert;
-        int x = (int)floorf(fmaxf(0.f, mn[0])), y = (int)floorf(fmaxf(0.f, mn[1]));
-        int right = (int)ceilf(fminf(mx[0], (float)g_vka_mm.pass_w));
-        int bottom = (int)ceilf(fminf(mx[1], (float)g_vka_mm.pass_h));
-        if (right <= x || bottom <= y) return -1;
-        if (r.w) {
-            if (r.x < x) x = r.x;
-            if (r.y < y) y = r.y;
-            if (r.x + (int)r.w > right) right = r.x + (int)r.w;
-            if (r.y + (int)r.h > bottom) bottom = r.y + (int)r.h;
-        }
-        if (right - x > 640 || bottom - y > 256) return -1;
-        if (!vka_mm_ensure_stream_ring(&g_vka_mm.alert)) return -1;
-        g_vka_mm.hit_alert = (vka_mm_rect){x, y, (uint32_t)(right-x), (uint32_t)(bottom-y)};
-    }
+    if (wid == KTGL_WID_MM_LABEL && vka_mm_cls_mode('m') == VKA_MM_ON_SECOND
+            && !vka_mm_grow_overlay(&g_vka_mm.hit_alert, &g_vka_mm.alert, 640, 256, mn, mx)) return -1;
     g_vka_mm_tr.cls = 'm';
+    return vka_mm_switch_target(cb, 1);
+}
+
+static int vka_mm_pickup(VkCommandBuffer cb, int hb, const float *mn, const float *mx) {
+    if (vka_mm_cls_mode('p') == VKA_MM_ON_SECOND && (!hb
+            || !vka_mm_grow_overlay(&g_vka_mm.hit_pickup, &g_vka_mm.pickup,
+                VKA_PICKUP_MAX_W, VKA_PICKUP_MAX_H, mn, mx))) return -1;
+    g_vka_mm_tr.cls = 'p';
     return vka_mm_switch_target(cb, 1);
 }
 
@@ -1279,6 +1299,7 @@ static int vka_mm_select_tagged(
         g_vka_mm.skip_cur_draw = 1;
         return 0;
     }
+    if (wid == KTGL_WID_PICKUP) return vka_mm_pickup(cb, hb, mn, mx);
     if (dest == KTGL_DEST_MM && (wid == KTGL_WID_MM_LABEL || wid == KTGL_WID_MM_LINK))
         return vka_mm_callout(cb, wid, hb, mn, mx);
     if (dest == KTGL_DEST_MM) return vka_mm_tagged_mm(cb, cnt, stt, c0_mask, hb, mn, mx);
@@ -1351,7 +1372,8 @@ static int vka_minimap_select_target(
         else g_vka_mm.stale_wid = 0u;
     }
     if (wid != 0u) g_vka_mm.fr_wid_seen = 1;
-    uint8_t route = (wid == KTGL_WID_MM_LABEL || wid == KTGL_WID_MM_LINK) ? KTGL_WID_MINIMAP : wid;
+    uint8_t route = (wid == KTGL_WID_MM_LABEL || wid == KTGL_WID_MM_LINK) ? KTGL_WID_MINIMAP
+        : wid == KTGL_WID_PICKUP ? KTGL_WID_ITEMS : wid;
     uint8_t dest = route ? vka_mm_wid_dest(route) : KTGL_DEST_FALLBACK;
     if (dest != KTGL_DEST_FALLBACK) {
         int rc = vka_mm_select_tagged(cb, wid, dest, cnt, stt, c0_mask, blend_en, hb, mn, mx);
@@ -1517,6 +1539,12 @@ static void vka_minimap_pass_end(VkCommandBuffer cb, vka_img *im) {
         vka_mm_stream_stage(&g_vka_mm.lhud, cb, &g_vka_mm.hit_lhud);
         g_vka_mm.saw_lhud_frame = 1; g_vka_mm.frame_got_lhud = fr; g_vka_mm.saved_hit_img = im->img;
     }
+    if (g_vka_mm.hit_pickup.w && !g_vka_mm.pass_modal_late && vka_mm_cls_mode('p') == VKA_MM_ON_SECOND) {
+        vka_mm_stream *st = &g_vka_mm.pickup;
+        vka_mm_stream_stage(st, cb, &g_vka_mm.hit_pickup);
+        if (st->wrote_in_frame) g_vka_mm.pickup_slot_epoch[st->write_slot] = g_vka_mm.pickup_epoch;
+        g_vka_mm.saw_pickup = 1;
+    }
     if ((mh || oh || lh) && atomic_load_explicit(&g_vka_mm.ui_want, memory_order_relaxed) == 1) vka_mm_stage_ui_tex(cb);
 }
 
@@ -1549,6 +1577,10 @@ void vka_minimap_present(void) {
     uint64_t fq = vka_fence_queued(), dn = vka_done();
     vka_mm_stream_present(&g_vka_mm.mm, fr, fq, dn);
     vka_mm_stream_present(&g_vka_mm.alert, fr, fq, dn);
+    vka_mm_stream_present(&g_vka_mm.pickup, fr, fq, dn);
+    if (g_vka_mm.saw_pickup) g_vka_mm.pickup_ttl = 3u;
+    else if (g_vka_mm.pickup_ttl && --g_vka_mm.pickup_ttl == 0) ++g_vka_mm.pickup_epoch;
+    g_vka_mm.saw_pickup = 0;
     if (g_vka_mm.saw_alert) g_vka_mm.alert_ttl = 3u;
     else if (g_vka_mm.alert_ttl && --g_vka_mm.alert_ttl == 0) ++g_vka_mm.alert_epoch;
     g_vka_mm.saw_alert = 0;
@@ -1697,16 +1729,16 @@ int nxhost_companion_minimap(uint8_t *rgba_out, int max_bytes, int32_t meta[5]) 
     return updated;
 }
 
-__attribute__((visibility("default")))
-int nxhost_companion_map_alert(uint8_t *out, int cap, int32_t meta[5]) {
+static int vka_mm_read_transient(vka_mm_stream *st, char cls, const _Atomic unsigned *ttl,
+        const _Atomic unsigned *epoch, const unsigned *slot_epoch, const int *top,
+        uint8_t *out, int cap, int32_t *meta) {
     if (!meta) return 0;
     int got = 0;
     pthread_mutex_lock(&g_vka_mm.mu);
-    vka_mm_stream *st = &g_vka_mm.alert;
     int i = st->ready_slot;
-    int active = g_vka_mm.alert_ttl && vka_mm_cls_mode('m') == VKA_MM_ON_SECOND
+    int active = *ttl && vka_mm_cls_mode(cls) == VKA_MM_ON_SECOND
         && i >= 0 && i < VKA_MM_SLOTS && st->slot[i].ptr && st->ready_w && st->ready_h
-        && g_vka_mm.alert_slot_epoch[i] == g_vka_mm.alert_epoch;
+        && slot_epoch[i] == *epoch;
     if (active && (uint32_t)meta[2] != st->seq && out && cap > 0
             && (size_t)cap >= (size_t)st->ready_w * st->ready_h * 4u) {
         vka_mm_copy_rgba(out, st->slot[i].ptr, st->ready_w, st->ready_h, st->ready_fmt, vka_origin_ll(), 2);
@@ -1716,9 +1748,22 @@ int nxhost_companion_map_alert(uint8_t *out, int cap, int32_t meta[5]) {
     meta[1] = active ? (int32_t)st->ready_h : 0;
     if (!active) meta[2] = 0;
     else if (got) meta[2] = (int32_t)st->seq;
-    meta[3] = active; meta[4] = active ? g_vka_mm.alert_top[i] : 0;
+    meta[3] = active;
+    if (top) meta[4] = active ? top[i] : 0;
     pthread_mutex_unlock(&g_vka_mm.mu);
     return got;
+}
+
+__attribute__((visibility("default")))
+int nxhost_companion_map_alert(uint8_t *out, int cap, int32_t meta[5]) {
+    return vka_mm_read_transient(&g_vka_mm.alert, 'm', &g_vka_mm.alert_ttl, &g_vka_mm.alert_epoch,
+        g_vka_mm.alert_slot_epoch, g_vka_mm.alert_top, out, cap, meta);
+}
+
+__attribute__((visibility("default")))
+int nxhost_companion_pickup(uint8_t *out, int cap, int32_t meta[4]) {
+    return vka_mm_read_transient(&g_vka_mm.pickup, 'p', &g_vka_mm.pickup_ttl, &g_vka_mm.pickup_epoch,
+        g_vka_mm.pickup_slot_epoch, NULL, out, cap, meta);
 }
 
 static int vka_mm_read_overlay_stream(
