@@ -244,8 +244,10 @@ public final class WarriorsCompanionLayoutTest {
                     "objective as large as the fit box allows");
             check(Math.abs(sw / sh - (float) os[0] / os[1]) < 0.01f, "objective keeps its aspect");
             check(Math.abs(obj[2] - WarriorsCompanionLayout.LOGIC_W) < E, "objective comes out of the right edge");
-            check(obj[1] >= 4f - E && Math.abs((obj[1] + obj[3]) * 0.5f - Math.max(WarriorsCompanionLayout.OBJ_CY, 4f + sh * 0.5f)) < E,
-                    "objective centred on its line");
+            check(obj[1] >= WarriorsCompanionLayout.HEADER_B,
+                    "objective clears the system tabs");
+            check(obj[3] <= WarriorsCompanionLayout.MAP_TOP - WarriorsCompanionLayout.GAP * 0.5f + E,
+                    "objective leaves a gap above the minimap");
             check(obj[0] >= 0f && obj[2] <= WarriorsCompanionLayout.LOGIC_W, "objective on screen");
         }
         check(map[1] >= WarriorsCompanionLayout.FRAME_T + WarriorsCompanionLayout.OBJ_BAND_H, "minimap below the objective band");
