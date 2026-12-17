@@ -26,11 +26,9 @@ final class WarriorsCompanionLayout {
     static final float HEADER_B = 104f, TAB0_HIT_L = 1040f, TAB_SPLIT = 1128f;   // both tab glyphs sit in the right corner
     static final float TAB0_CX = 1090f, TAB1_CX = 1166f, NAV_CY = 62f, NAV_RULE_Y = 86f, NAV_RULE_HALF = 28f;
 
-    /*
-     * Objective: centred on OBJ_CY and as large as OBJ_FIT_W x OBJ_FIT_H allows. Its bitmap carries wide transparent
-     * margins (the marker's glow), so the slot may reach past the reserved band; only those margins do.
-     */
-    static final float OBJ_BAND_H = 192f, OBJ_FIT_W = 980f, OBJ_FIT_H = 280f, OBJ_CY = 144f, OBJ_APPEAR_DY = -16f;
+    // The objective starts below the tab bar and leaves a gap above the map.
+    static final float OBJ_BAND_H = 192f, OBJ_FIT_W = 980f, OBJ_TOP = FRAME_T;
+    static final float OBJ_FIT_H = OBJ_BAND_H + GAP * 0.5f;
 
     /*
      * Left HUD: the bitmap's visible content clusters (row bands split on empty gaps), each cropped to its
@@ -171,12 +169,12 @@ final class WarriorsCompanionLayout {
         return Math.min(OBJ_FIT_W / bw, OBJ_FIT_H / bh);
     }
 
-    /** Slot for an objective whose (held) source size is bw x bh: out of the screen's right edge, as on the top screen, on the OBJ_CY line. */
+    /** Fit the objective below the tabs, aligned with the right edge. */
     static boolean objectiveSlot(float bw, float bh, float[] out) {
         float s = objectiveScale(bw, bh);
         if (s <= 0f) return clear(out);
         float sw = bw * s, sh = bh * s, left = LOGIC_W - sw;
-        float top = Math.max(4f, OBJ_CY - sh * 0.5f);
+        float top = OBJ_TOP;
         out[0] = left; out[1] = top; out[2] = left + sw; out[3] = top + sh;
         return true;
     }
@@ -593,7 +591,7 @@ final class WarriorsCompanionLayout {
             }
             objHold.sample(w, h, now);
             objectiveSlot(objHold.w(), objHold.h(), tmp);
-            obj.show(tmp, now, OBJ_APPEAR_DY, 0f);
+            obj.show(tmp, now, 0f, 0f);
         }
 
         /** 0 on the tactical tab, 1 on the status tab, in between while switching. */

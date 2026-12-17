@@ -575,6 +575,77 @@ static inline uint8_t ktgl_scan_owner_sl(const void *sl, const KtglAddrBounds *b
 }
 
 #ifdef KTGL_AOI_CALLOUT
+/* The escort status card reuses boss-bar artwork beside its portrait. World
+ * health bars use a different source hierarchy and keep their usual route. */
+static inline int ktgl_aoi_objective_health(const uint8_t *leaf, const KtglAddrBounds *b) {
+    char name[96];
+    if (!ktgl_snap_name(leaf, b, name, sizeof name)
+            || (strcmp(name, "PIC_gauge_hp_boss_unit") && strcmp(name, "PIC_gauge_hp_boss_unit_base"))) return 0;
+    uint8_t snap[KTGL_PANE_MIN_SIZE];
+    const void *parent = ktgl_snap_ptr(leaf, KTGL_PANE_OFF_PARENT);
+    if (!ktgl_snap_pane(parent, b, snap) || !ktgl_snap_name(snap, b, name, sizeof name)
+            || strcmp(name, "NULL_hp")) return 0;
+    const void *kids[KTGL_MAX_CHILDREN];
+    unsigned n = ktgl_snap_children(snap, b, kids);
+    int portrait = 0;
+    for (unsigned i = 0; i < n; ++i) {
+        if (ktgl_pane_name(kids[i], b, name, sizeof name) && !strcmp(name, "PIC_ext_face_still")) {
+            portrait = 1;
+            break;
+        }
+    }
+    if (!portrait) return 0;
+    const void *count = ktgl_snap_ptr(snap, KTGL_PANE_OFF_PARENT);
+    if (!ktgl_snap_pane(count, b, snap) || !ktgl_snap_name(snap, b, name, sizeof name)
+            || strcmp(name, "NULL_count")) return 0;
+    return ktgl_pane_name(ktgl_snap_ptr(snap, KTGL_PANE_OFF_PARENT), b, name, sizeof name)
+        && !strcmp(name, "NULL_all_inout");
+}
+
+/* The combat currency strip has a total and icon under the same content pane.
+ * Match the observed backing and increment panes only within that structure. */
+static inline int ktgl_aoi_currency(const uint8_t *leaf, const KtglAddrBounds *b) {
+    char name[96];
+    if (!ktgl_snap_name(leaf, b, name, sizeof name)) return 0;
+    int content = !strcmp(name, "TEXT32_num_rupee") || !strcmp(name, "PIC_icon_rupee_win");
+    int plus = !strcmp(name, "TEXT26_num_plus") || !strcmp(name, "TEXT26_text_plus");
+    int base = !strcmp(name, "PIC_cmn_parts") || !strcmp(name, "PIC_cmn_win_base_have_item");
+    int decide = !strcmp(name, "PIC_cmn_parts_decide") || !strcmp(name, "PIC_cmn_win_base_have_item_decide");
+    if (!content && !plus && !base && !decide) return 0;
+    uint8_t snap[KTGL_PANE_MIN_SIZE], curr[KTGL_PANE_MIN_SIZE];
+    const void *parent = ktgl_snap_ptr(leaf, KTGL_PANE_OFF_PARENT);
+    if (!ktgl_snap_pane(parent, b, snap) || !ktgl_snap_name(snap, b, name, sizeof name)) return 0;
+    if (plus) {
+        if (strcmp(name, "NULL_plus")) return 0;
+        parent = ktgl_snap_ptr(snap, KTGL_PANE_OFF_PARENT);
+        if (!ktgl_snap_pane(parent, b, snap) || !ktgl_snap_name(snap, b, name, sizeof name)) return 0;
+    }
+    const char *expected = (content || plus) ? "NULL_content_posi" : decide ? "NULL_base_decide" : "NULL_base";
+    if (strcmp(name, expected)) return 0;
+    const void *root = ktgl_snap_ptr(snap, KTGL_PANE_OFF_PARENT);
+    if (content || plus) memcpy(curr, snap, sizeof curr);
+    if (!ktgl_snap_pane(root, b, snap) || !ktgl_snap_name(snap, b, name, sizeof name)
+            || strcmp(name, "NULL_inout")) return 0;
+    const void *kids[KTGL_MAX_CHILDREN];
+    if (!(content || plus)) {
+        unsigned n = ktgl_snap_children(snap, b, kids);
+        unsigned i = 0;
+        for (; i < n; ++i) {
+            if (ktgl_snap_pane(kids[i], b, curr) && ktgl_snap_name(curr, b, name, sizeof name)
+                    && !strcmp(name, "NULL_content_posi")) break;
+        }
+        if (i == n) return 0;
+    }
+    unsigned n = ktgl_snap_children(curr, b, kids);
+    int total = 0, icon = 0;
+    for (unsigned i = 0; i < n; ++i) {
+        if (!ktgl_pane_name(kids[i], b, name, sizeof name)) continue;
+        total |= !strcmp(name, "TEXT32_num_rupee");
+        icon |= !strcmp(name, "PIC_icon_rupee_win");
+    }
+    return total && icon;
+}
+
 /* Generic WIN_base and message strings occur in unrelated menus. Require
  * the captured message subtree with both a text child and a connector. */
 static inline uint8_t ktgl_aoi_callout(const uint8_t *leaf, const KtglAddrBounds *b) {
@@ -612,6 +683,9 @@ static inline uint8_t ktgl_classify_pane_snap(
     const void *pane_sl = ktgl_snap_ptr(snap0, KTGL_PANE_OFF_OWNER_SL);
     const void *root_sl = NULL, *p = pane;
     uint8_t top_pri = 0u, bot_wid = 0u, md_hit = 0u, has_allies = 0u;
+#ifdef KTGL_AOI_CALLOUT
+    int pickup = 0, battle_marker = 0;
+#endif
     for (uint32_t hop = 0u; hop < KTGL_MAX_HOPS && p; hop++) {
         uint8_t hbuf[KTGL_PANE_MIN_SIZE];
         const uint8_t *hsnap = hop == 0u ? snap0 : hbuf;
@@ -619,6 +693,10 @@ static inline uint8_t ktgl_classify_pane_snap(
         root_sl = ktgl_snap_ptr(hsnap, KTGL_PANE_OFF_OWNER_SL);
         char nm[96];
         if (ktgl_snap_name(hsnap, b, nm, sizeof nm)) {
+#ifdef KTGL_AOI_CALLOUT
+            pickup |= !strcmp(nm, "NULL_win_rupee");
+            battle_marker |= !strcmp(nm, "NULL_btl_marker");
+#endif
             uint8_t m = ktgl_match_menu(nm);
             if (!m) m = ktgl_match_top_nonmenu(nm);
             if (m) top_pri = ktgl_pick_top(top_pri, m);
@@ -633,12 +711,23 @@ static inline uint8_t ktgl_classify_pane_snap(
         }
         p = ktgl_snap_ptr(hsnap, KTGL_PANE_OFF_PARENT);
     }
+#ifdef KTGL_AOI_CALLOUT
+    /* This battle toast can share an owner layout with menu-tagged panes.
+     * Its ancestry is specific, while explicit menu ancestors still win. */
+    if (pickup && !top_pri) return KTGL_WID_PICKUP;
+#endif
     if (top_pri == KTGL_WID_MENU || ktgl_root_sl_has_menu(root_sl, b)
             || (pane_sl != root_sl && ktgl_root_sl_has_menu(pane_sl, b))) {
         return KTGL_WID_MENU;
     }
+#ifdef KTGL_AOI_CALLOUT
+    if (top_pri == KTGL_WID_WORLD_MARKER && ktgl_aoi_objective_health(snap0, b)) return KTGL_WID_ESCORT_HP;
+    /* The in-world target and the objective card reuse the destination icon. */
+    if (md_hit && battle_marker) return KTGL_WID_WORLD_MARKER;
+#endif
     if (top_pri) return top_pri;
 #ifdef KTGL_AOI_CALLOUT
+    if (ktgl_aoi_currency(snap0, b)) return KTGL_WID_CURRENCY;
     uint8_t callout = ktgl_aoi_callout(snap0, b);
     if (callout) return callout;
 #endif

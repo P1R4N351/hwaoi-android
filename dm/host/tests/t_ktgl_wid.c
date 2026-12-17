@@ -1077,7 +1077,83 @@ static void test_map_callout(void) {
     assert(ktgl_classify_pane(&panes[0], &g_tb) == KTGL_WID_SPEECH);
 }
 
+static void test_pickup_notification_ancestry(void) {
+    SynPane root, menu, toast, text, icon, backdrop, shop, balance;
+    syn_init(&root, "NULL_root", NULL, NULL);
+    syn_init(&menu, "WIN_base_status_menu", &root, &root);
+    syn_init(&toast, "NULL_win_rupee", &root, &root);
+    syn_add_child(&root, &menu);
+    syn_add_child(&root, &toast);
+    syn_init(&text, "TEXT24_get_item", &toast, &root);
+    syn_init(&icon, "PIC_ext_stl", &toast, &root);
+    syn_init(&backdrop, "PIC_cmn_parts", &toast, &root);
+    assert(ktgl_classify_pane(&text, &g_tb) == KTGL_WID_PICKUP);
+    assert(ktgl_classify_pane(&icon, &g_tb) == KTGL_WID_PICKUP);
+    assert(ktgl_classify_pane(&backdrop, &g_tb) == KTGL_WID_PICKUP);
+    syn_init(&shop, "NULL_shop_menu", NULL, NULL);
+    syn_init(&balance, "TEXT32_num_rupee", &shop, &shop);
+    assert(ktgl_classify_pane(&balance, &g_tb) == KTGL_WID_MENU);
+}
+
+static void test_currency_strip(void) {
+    SynPane root, body, base, total, icon, plus, gain, backing, menu;
+    syn_init(&root, "NULL_inout", NULL, NULL);
+    syn_init(&body, "NULL_content_posi", &root, &root);
+    syn_init(&base, "NULL_base", &root, &root);
+    syn_init(&total, "TEXT32_num_rupee", &body, &root);
+    syn_init(&icon, "PIC_icon_rupee_win", &body, &root);
+    syn_init(&plus, "NULL_plus", &body, &root);
+    syn_init(&gain, "TEXT26_num_plus", &plus, &root);
+    syn_init(&backing, "PIC_cmn_parts", &base, &root);
+    syn_add_child(&root, &base);
+    syn_add_child(&root, &body);
+    syn_add_child(&body, &total);
+    assert(ktgl_classify_pane(&gain, &g_tb) != KTGL_WID_CURRENCY);
+    syn_add_child(&body, &icon);
+    assert(ktgl_classify_pane(&gain, &g_tb) == KTGL_WID_CURRENCY);
+    assert(ktgl_classify_pane(&backing, &g_tb) == KTGL_WID_CURRENCY);
+    assert(ktgl_classify_pane(&total, &g_tb) == KTGL_WID_CURRENCY);
+    syn_init(&menu, "NULL_shop_menu", NULL, NULL);
+    syn_init(&root, "NULL_inout", &menu, NULL);
+    assert(ktgl_classify_pane(&icon, &g_tb) == KTGL_WID_MENU);
+}
+
+static void test_captain_objective_bar(void) {
+    SynPane panel, count, hp, portrait, bar, base, world;
+    syn_init(&panel, "NULL_all_inout", NULL, NULL);
+    syn_init(&count, "NULL_count", &panel, &panel);
+    syn_init(&hp, "NULL_hp", &count, &panel);
+    syn_init(&portrait, "PIC_ext_face_still", &hp, &panel);
+    syn_init(&bar, "PIC_gauge_hp_boss_unit", &hp, &panel);
+    syn_init(&base, "PIC_gauge_hp_boss_unit_base", &hp, &panel);
+    assert(ktgl_classify_pane(&bar, &g_tb) == KTGL_WID_WORLD_MARKER);
+    syn_add_child(&hp, &portrait);
+    assert(ktgl_classify_pane(&bar, &g_tb) == KTGL_WID_ESCORT_HP);
+    assert(ktgl_classify_pane(&base, &g_tb) == KTGL_WID_ESCORT_HP);
+    syn_init(&world, "NULL_gauge_unit", NULL, NULL);
+    syn_init(&bar, "PIC_btl_gauge_hp_boss_unit", &world, NULL);
+    assert(ktgl_classify_pane(&bar, &g_tb) == KTGL_WID_WORLD_MARKER);
+}
+
+static void test_destination_marker_source(void) {
+    SynPane rotation, world, marker, ring, card;
+    syn_init(&rotation, "NULL_all_rotation", NULL, NULL);
+    syn_init(&world, "NULL_btl_marker", &rotation, NULL);
+    syn_init(&marker, "PIC_icon_marker_destination", &world, NULL);
+    syn_init(&ring, "PIC_flare_marker_destination_ring_00", &marker, NULL);
+    assert(ktgl_classify_pane(&marker, &g_tb) == KTGL_WID_WORLD_MARKER);
+    assert(ktgl_classify_pane(&ring, &g_tb) == KTGL_WID_WORLD_MARKER);
+    syn_init(&card, "NULL_all_inout", NULL, NULL);
+    syn_init(&marker, "PIC_icon_marker_destination", &card, NULL);
+    assert(ktgl_classify_pane(&marker, &g_tb) == KTGL_WID_OBJECTIVE);
+    assert(ktgl_classify_pane(&ring, &g_tb) == KTGL_WID_OBJECTIVE);
+}
+
 int main(void) {
+    test_destination_marker_source();
+    test_captain_objective_bar();
+    test_currency_strip();
+    test_pickup_notification_ancestry();
     test_map_callout();
     test_recorded_hud_sources();
     test_flight_panel_sources();

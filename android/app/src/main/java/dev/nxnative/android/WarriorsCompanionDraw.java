@@ -37,7 +37,7 @@ final class WarriorsCompanionDraw {
     private final Path clipPath = new Path();
     private final Path diamondPath = new Path();
     private final WarriorsCompanionLayout.Scene scene = new WarriorsCompanionLayout.Scene();
-    private Bitmap mapAlert;
+    private Bitmap mapAlert, pickup, currency;
     private boolean mapAlertTop;
     private Bitmap lastBackdrop, lastMinimap, lastObjective, lastLeftHud;
     private BitmapShader backdropShader;
@@ -58,11 +58,13 @@ final class WarriorsCompanionDraw {
     boolean drawAll(
         Canvas c, WarriorsCompanionModel m, Bitmap backdrop, Bitmap filter, Bitmap glyph,
         Bitmap borderFrieze, Bitmap borderEdge, Bitmap borderSide,
-        Bitmap minimap, Bitmap alert, boolean alertTop, Bitmap objective, Bitmap leftHud, int w, int h, long nowMs) {
+        Bitmap minimap, Bitmap alert, boolean alertTop, Bitmap objective, Bitmap leftHud, Bitmap pickup, Bitmap currency, int w, int h, long nowMs) {
         c.drawColor(0xFF000000);
         if (w <= 0 || h <= 0) return false;
         mapAlert = minimap == null ? null : alert;
         mapAlertTop = alertTop;
+        this.pickup = pickup;
+        this.currency = currency;
         syncBackdropShader(backdrop);
         boolean moving = stepScene(m, minimap, objective, leftHud, nowMs);
         float sc = Math.min(w / LOGIC_W, h / LOGIC_H);
@@ -217,6 +219,7 @@ final class WarriorsCompanionDraw {
         drawLiveLeftHud(c, now);
         drawLiveMinimap(c, now);
         drawLiveObjective(c, now);
+        drawLivePickup(c, now);
     }
 
     private void drawImage(Canvas c, Bitmap b, float a) {
@@ -252,6 +255,51 @@ final class WarriorsCompanionDraw {
             imgPaint.setAlpha(Math.round(255f * a));
             c.drawBitmap(b, srcRect, dstF, imgPaint);
             imgPaint.setAlpha(255);
+        }
+    }
+
+    private void drawLivePickup(Canvas c, long now) {
+        Bitmap items = pickup != null && !pickup.isRecycled() ? pickup : null;
+        Bitmap wallet = currency != null && !currency.isRecycled() ? currency : null;
+        if (items == null && wallet == null) return;
+        int width = Math.max(items == null ? 0 : items.getWidth(), wallet == null ? 0 : wallet.getWidth());
+        int height = (items == null ? 0 : items.getHeight()) + (wallet == null ? 0 : wallet.getHeight());
+        int gap = items != null && wallet != null ? 8 : 0;
+        height += gap;
+        float left = WarriorsCompanionLayout.HUD_LEFT;
+        float columnRight = WarriorsCompanionLayout.hudColumnRight();
+        float bestScale = 0f, bestY = 0f;
+        int parts = scene.hudParts.length;
+        // Try the top of the column and the space immediately below each visible panel.
+        for (int i = -1; i <= parts + 1; i++) {
+            WarriorsCompanionLayout.Slot after = i < 0 ? null
+                    : i < parts ? scene.hudParts[i] : i == parts ? scene.obj : scene.map;
+            if (after != null && after.alpha(now) <= VIS_EPS) continue;
+            float y = after == null ? WarriorsCompanionLayout.HUD_TOP : after.bottom(now) + 12f;
+            float room = WarriorsCompanionLayout.HUD_BOTTOM - y;
+            float scale = Math.min(1.2f, Math.min((columnRight - left) / width, room / height));
+            for (int j = 0; j <= parts + 1 && scale > bestScale; j++) {
+                WarriorsCompanionLayout.Slot obstacle = j < parts ? scene.hudParts[j]
+                        : j == parts ? scene.obj : scene.map;
+                if (obstacle.alpha(now) <= VIS_EPS || obstacle.bottom(now) + 8f <= y) continue;
+                float fitAbove = (obstacle.top(now) - y - 8f) / height;
+                float fitBeside = (obstacle.left(now) - left - 8f) / width;
+                scale = Math.min(scale, Math.max(fitAbove, fitBeside));
+            }
+            if (scale > bestScale) {
+                bestScale = scale;
+                bestY = y;
+            }
+        }
+        if (bestScale <= 0f) return;
+        if (items != null) {
+            dstF.set(left, bestY, left + items.getWidth() * bestScale, bestY + items.getHeight() * bestScale);
+            drawImage(c, items, alpha);
+            bestY += (items.getHeight() + gap) * bestScale;
+        }
+        if (wallet != null) {
+            dstF.set(left, bestY, left + wallet.getWidth() * bestScale, bestY + wallet.getHeight() * bestScale);
+            drawImage(c, wallet, alpha);
         }
     }
 

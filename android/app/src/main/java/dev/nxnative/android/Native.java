@@ -201,6 +201,8 @@ final class Native {
     /** Where a captured module is shown: stream 0 minimap, 1 objective bar, 2 HUD column; mode 0 second screen, 1 first screen, 2 neither. */
     static native void companionStreamMode(int stream, int mode);
     /** Reads native Vulkan objective indicator into RGBA buffer; meta = {w, h, seq, active}. Returns 1 if updated. */
+    static native int companionCurrency(byte[] rgba, int[] meta);
+    static native int companionPickup(byte[] rgba, int[] meta);
     static native int companionMapAlert(byte[] rgba, int[] meta);
     static native int companionObjective(byte[] rgba, int[] meta);
     /** Reads native Vulkan left-column gameplay HUD into RGBA buffer; meta = {w, h, seq, active}. Returns 1 if updated. */

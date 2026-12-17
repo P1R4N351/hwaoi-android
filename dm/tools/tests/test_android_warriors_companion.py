@@ -237,7 +237,8 @@ static void vka_barrier(VkCommandBuffer c) { (void)c; }
 uint64_t vka_frame(void) { return g_f; }
 uint64_t vka_done(void) { return g_f; }
 uint64_t vka_fence_queued(void) { return g_f; }
-int vka_origin_ll(void) { return 0; }
+static int g_test_origin_ll;
+int vka_origin_ll(void) { return g_test_origin_ll; }
 int vka_cpu_read(uint64_t addr, void *out, size_t n) {
     if (!addr || !out || !n) return 0;
     memcpy(out, (const void *)(uintptr_t)addr, n);
@@ -739,6 +740,37 @@ static void test_late_centre_plate_keeps_staging(void) {
     vka_minimap_present();
 }
 
+static void test_escort_crop_stays_put_when_marker_pulses(void) {
+    g_vka_mm.pass_w = 1920u;
+    g_vka_mm.pass_h = 1080u;
+    g_vka_mm.escort_anchor_valid = 1;
+    g_vka_mm.escort_anchor_y = 583.f;
+    g_vka_mm.obj_bounds_init = 1;
+    g_vka_mm.obj_umin_x = 1436.f;
+    g_vka_mm.obj_umax_x = 1964.f;
+    g_vka_mm.obj_umin_y = 470.f;
+    g_vka_mm.obj_umax_y = 612.f;
+    vka_mm_fit_escort_rect();
+    vka_mm_rect first = g_vka_mm.hit_obj;
+    assert(first.w >= 590 && first.y <= 447 && first.y + (int)first.h >= 612);
+    g_vka_mm.obj_umin_y = 447.f;
+    g_vka_mm.obj_umin_x = 1413.f;
+    g_vka_mm.hit_obj = (vka_mm_rect){1413, 398, 504, 212};
+    vka_mm_fit_escort_rect();
+    assert(!memcmp(&first, &g_vka_mm.hit_obj, sizeof first));
+    g_test_origin_ll = 1;
+    g_vka_mm.escort_anchor_y = 497.f;
+    g_vka_mm.obj_umin_y = 468.f;
+    g_vka_mm.obj_umax_y = 633.f;
+    vka_mm_fit_escort_rect();
+    assert(g_vka_mm.hit_obj.y >= 1080 - first.y - (int)first.h - 1
+        && g_vka_mm.hit_obj.y <= 1080 - first.y - (int)first.h + 1);
+    g_test_origin_ll = 0;
+    g_vka_mm.escort_anchor_valid = 0;
+    g_vka_mm.hit_obj = (vka_mm_rect){0};
+    g_vka_mm.obj_bounds_init = 0;
+}
+
 static void test_wid_routing_and_stability(void) {
     float fb[64]; memset(fb, 0, sizeof fb);
     fb[8 + 0] = 2.f / 1920.f; fb[8 + 5] = -2.f / 1080.f; fb[8 + 10] = 1.f;
@@ -793,6 +825,26 @@ static void test_wid_routing_and_stability(void) {
     vtx_idx_pos label[6], line[6];
     make_quad_vtx(label, 1242.f, 980.f, 1559.f, 1060.f, 0.f, 0.f);
     make_quad_vtx(line, 1542.f, 901.f, 1750.f, 1028.f, 0.f, 0.f);
+    vtx_idx_pos pickup[6];
+    make_quad_vtx(pickup, 1454.f, 285.f, 2022.f, 321.f, 0.f, 0.f);
+    vka_minimap_note_draw_wid(KTGL_WID_PICKUP);
+    nxhost_companion_stream_mode(2, VKA_MM_ON_FIRST);
+    assert(sel_box_1080(fb, pickup, 6, 0u, 1u) == 0 && !g_vka_mm.hit_pickup.w);
+    nxhost_companion_stream_mode(2, VKA_MM_ON_NEITHER);
+    (void)sel_box_1080(fb, pickup, 6, 0u, 1u);
+    assert(vka_minimap_skip_draw() && !g_vka_mm.hit_pickup.w);
+    nxhost_companion_stream_mode(2, VKA_MM_ON_SECOND);
+    assert(sel_box_1080(fb, pickup, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'p');
+    assert(g_vka_mm.hit_pickup.x == 1454 && g_vka_mm.hit_pickup.x + (int)g_vka_mm.hit_pickup.w == 1920);
+    vtx_idx_pos currency[6];
+    make_quad_vtx(currency, 1504.f, 25.f, 1920.f, 79.f, 0.f, 0.f);
+    vka_mm_rect pickup_crop = g_vka_mm.hit_pickup;
+    vka_minimap_note_draw_wid(KTGL_WID_CURRENCY);
+    (void)sel_box_1080(fb, currency, 6, 0u, 1u);
+    assert(g_vka_mm_tr.cls == 'p' && vka_minimap_on_hud_target());
+    assert(g_vka_mm.hit_currency.w >= 416 && g_vka_mm.hit_currency.y < 30);
+    assert(!memcmp(&pickup_crop, &g_vka_mm.hit_pickup, sizeof pickup_crop));
+    assert(!memcmp(&mm_r0, &g_vka_mm.hit_mm, sizeof mm_r0));
     vka_minimap_note_draw_wid(KTGL_WID_MM_LABEL);
     nxhost_companion_stream_mode(0, VKA_MM_ON_FIRST);
     assert(sel_box_1080(fb, label, 6, 0u, 1u) == 0 && !g_vka_mm.hit_alert.w);
@@ -849,9 +901,9 @@ static void test_wid_routing_and_stability(void) {
     vka_minimap_note_draw_wid(KTGL_WID_NONE);
     vka_minimap_pass_end(1ull, &im);
     assert(g_vka_mm.saw_lhud_frame == 1 && g_vka_mm.saw_mm_frame == 1);
-    assert(g_vka_mm.saw_alert);
+    assert(g_vka_mm.saw_alert && g_vka_mm.saw_pickup && g_vka_mm.saw_currency);
     vka_minimap_present();
-    assert(g_vka_mm.alert_ttl == 3u);
+    assert(g_vka_mm.alert_ttl == 3u && g_vka_mm.pickup_ttl == 3u);
     int32_t alert_meta[5] = {0,0,77,1,1};
     unsigned epoch = g_vka_mm.alert_epoch;
     for (int k = 0; k < 3; ++k) vka_minimap_present();
@@ -1205,6 +1257,28 @@ static void test_modal_stencil_stale_rect_and_inactive_meta(void) {
     g_vka_mm.fr_wid_seen = 0; g_vka_mm.prev_fr_wid_seen = 0;
 }
 
+static void test_no_companion_keeps_main_target(void) {
+    vka_img im = { .img = 55ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
+    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
+    VkRect2D area = {{0, 0}, {1920u, 1080u}};
+    int32_t meta[5] = {0};
+    nxhost_companion_minimap_enable(0);
+    nxhost_companion_minimap(NULL, 0, meta);
+    nxhost_companion_objective(NULL, 0, meta);
+    for (int on = 0; on <= 1; on++) {
+        if (on) nxhost_companion_minimap_enable(1);
+        vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM,
+            area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+        assert(g_vka_mm.in_hud_pass == on);
+        assert(g_vka_mm.cur_hud == 0 && !vka_minimap_skip_draw());
+        vka_minimap_pass_end(1ull, &im);
+    }
+    nxhost_companion_minimap_enable(0);
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM,
+        area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    assert(g_vka_mm.in_hud_pass == 0 && g_vka_mm.cur_hud == 0 && !vka_minimap_skip_draw());
+}
+
 int main(void) {
     test_proj_decode();
     test_pass_462636();
@@ -1217,6 +1291,7 @@ int main(void) {
     test_left_world_marker_stays();
     test_backing_edge_and_unknown_ring();
     test_wid_routing_and_stability();
+    test_escort_crop_stays_put_when_marker_pulses();
     test_zero_area_minimap_and_present_reset();
     test_late_centre_plate_keeps_staging();
     test_stream_modes();
@@ -1226,6 +1301,7 @@ int main(void) {
     test_menu_modal_blocks_tagged_and_untagged_scroll();
     test_menu_modal_opaque_multipass_and_onfirst();
     test_modal_stencil_stale_rect_and_inactive_meta();
+    test_no_companion_keeps_main_target();
     {
         uint8_t sa = 1u, da = 0u, oa = 0u, mk = 0x7u;
         assert(vka_hud_override_blend(1u, 6u, 7u, 0u, &sa, &da, &oa, &mk) == 1);
