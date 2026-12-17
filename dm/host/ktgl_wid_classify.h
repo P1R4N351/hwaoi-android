@@ -684,7 +684,7 @@ static inline uint8_t ktgl_classify_pane_snap(
     const void *root_sl = NULL, *p = pane;
     uint8_t top_pri = 0u, bot_wid = 0u, md_hit = 0u, has_allies = 0u;
 #ifdef KTGL_AOI_CALLOUT
-    int pickup = 0;
+    int pickup = 0, battle_marker = 0;
 #endif
     for (uint32_t hop = 0u; hop < KTGL_MAX_HOPS && p; hop++) {
         uint8_t hbuf[KTGL_PANE_MIN_SIZE];
@@ -695,6 +695,7 @@ static inline uint8_t ktgl_classify_pane_snap(
         if (ktgl_snap_name(hsnap, b, nm, sizeof nm)) {
 #ifdef KTGL_AOI_CALLOUT
             pickup |= !strcmp(nm, "NULL_win_rupee");
+            battle_marker |= !strcmp(nm, "NULL_btl_marker");
 #endif
             uint8_t m = ktgl_match_menu(nm);
             if (!m) m = ktgl_match_top_nonmenu(nm);
@@ -721,6 +722,8 @@ static inline uint8_t ktgl_classify_pane_snap(
     }
 #ifdef KTGL_AOI_CALLOUT
     if (top_pri == KTGL_WID_WORLD_MARKER && ktgl_aoi_objective_health(snap0, b)) return KTGL_WID_OBJECTIVE;
+    /* The in-world target and the objective card reuse the destination icon. */
+    if (md_hit && battle_marker) return KTGL_WID_WORLD_MARKER;
 #endif
     if (top_pri) return top_pri;
 #ifdef KTGL_AOI_CALLOUT

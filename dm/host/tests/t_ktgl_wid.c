@@ -1135,7 +1135,22 @@ static void test_captain_objective_bar(void) {
     assert(ktgl_classify_pane(&bar, &g_tb) == KTGL_WID_WORLD_MARKER);
 }
 
+static void test_destination_marker_source(void) {
+    SynPane rotation, world, marker, ring, card;
+    syn_init(&rotation, "NULL_all_rotation", NULL, NULL);
+    syn_init(&world, "NULL_btl_marker", &rotation, NULL);
+    syn_init(&marker, "PIC_icon_marker_destination", &world, NULL);
+    syn_init(&ring, "PIC_flare_marker_destination_ring_00", &marker, NULL);
+    assert(ktgl_classify_pane(&marker, &g_tb) == KTGL_WID_WORLD_MARKER);
+    assert(ktgl_classify_pane(&ring, &g_tb) == KTGL_WID_WORLD_MARKER);
+    syn_init(&card, "NULL_all_inout", NULL, NULL);
+    syn_init(&marker, "PIC_icon_marker_destination", &card, NULL);
+    assert(ktgl_classify_pane(&marker, &g_tb) == KTGL_WID_OBJECTIVE);
+    assert(ktgl_classify_pane(&ring, &g_tb) == KTGL_WID_OBJECTIVE);
+}
+
 int main(void) {
+    test_destination_marker_source();
     test_captain_objective_bar();
     test_currency_strip();
     test_pickup_notification_ancestry();
