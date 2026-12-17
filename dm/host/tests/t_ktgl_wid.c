@@ -1128,8 +1128,8 @@ static void test_captain_objective_bar(void) {
     syn_init(&base, "PIC_gauge_hp_boss_unit_base", &hp, &panel);
     assert(ktgl_classify_pane(&bar, &g_tb) == KTGL_WID_WORLD_MARKER);
     syn_add_child(&hp, &portrait);
-    assert(ktgl_classify_pane(&bar, &g_tb) == KTGL_WID_OBJECTIVE);
-    assert(ktgl_classify_pane(&base, &g_tb) == KTGL_WID_OBJECTIVE);
+    assert(ktgl_classify_pane(&bar, &g_tb) == KTGL_WID_ESCORT_HP);
+    assert(ktgl_classify_pane(&base, &g_tb) == KTGL_WID_ESCORT_HP);
     syn_init(&world, "NULL_gauge_unit", NULL, NULL);
     syn_init(&bar, "PIC_btl_gauge_hp_boss_unit", &world, NULL);
     assert(ktgl_classify_pane(&bar, &g_tb) == KTGL_WID_WORLD_MARKER);

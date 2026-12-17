@@ -721,7 +721,7 @@ static inline uint8_t ktgl_classify_pane_snap(
         return KTGL_WID_MENU;
     }
 #ifdef KTGL_AOI_CALLOUT
-    if (top_pri == KTGL_WID_WORLD_MARKER && ktgl_aoi_objective_health(snap0, b)) return KTGL_WID_OBJECTIVE;
+    if (top_pri == KTGL_WID_WORLD_MARKER && ktgl_aoi_objective_health(snap0, b)) return KTGL_WID_ESCORT_HP;
     /* The in-world target and the objective card reuse the destination icon. */
     if (md_hit && battle_marker) return KTGL_WID_WORLD_MARKER;
 #endif

@@ -237,7 +237,8 @@ static void vka_barrier(VkCommandBuffer c) { (void)c; }
 uint64_t vka_frame(void) { return g_f; }
 uint64_t vka_done(void) { return g_f; }
 uint64_t vka_fence_queued(void) { return g_f; }
-int vka_origin_ll(void) { return 0; }
+static int g_test_origin_ll;
+int vka_origin_ll(void) { return g_test_origin_ll; }
 int vka_cpu_read(uint64_t addr, void *out, size_t n) {
     if (!addr || !out || !n) return 0;
     memcpy(out, (const void *)(uintptr_t)addr, n);
@@ -739,6 +740,37 @@ static void test_late_centre_plate_keeps_staging(void) {
     vka_minimap_present();
 }
 
+static void test_escort_crop_stays_put_when_marker_pulses(void) {
+    g_vka_mm.pass_w = 1920u;
+    g_vka_mm.pass_h = 1080u;
+    g_vka_mm.escort_anchor_valid = 1;
+    g_vka_mm.escort_anchor_y = 583.f;
+    g_vka_mm.obj_bounds_init = 1;
+    g_vka_mm.obj_umin_x = 1436.f;
+    g_vka_mm.obj_umax_x = 1964.f;
+    g_vka_mm.obj_umin_y = 470.f;
+    g_vka_mm.obj_umax_y = 612.f;
+    vka_mm_fit_escort_rect();
+    vka_mm_rect first = g_vka_mm.hit_obj;
+    assert(first.w >= 590 && first.y <= 447 && first.y + (int)first.h >= 612);
+    g_vka_mm.obj_umin_y = 447.f;
+    g_vka_mm.obj_umin_x = 1413.f;
+    g_vka_mm.hit_obj = (vka_mm_rect){1413, 398, 504, 212};
+    vka_mm_fit_escort_rect();
+    assert(!memcmp(&first, &g_vka_mm.hit_obj, sizeof first));
+    g_test_origin_ll = 1;
+    g_vka_mm.escort_anchor_y = 497.f;
+    g_vka_mm.obj_umin_y = 468.f;
+    g_vka_mm.obj_umax_y = 633.f;
+    vka_mm_fit_escort_rect();
+    assert(g_vka_mm.hit_obj.y >= 1080 - first.y - (int)first.h - 1
+        && g_vka_mm.hit_obj.y <= 1080 - first.y - (int)first.h + 1);
+    g_test_origin_ll = 0;
+    g_vka_mm.escort_anchor_valid = 0;
+    g_vka_mm.hit_obj = (vka_mm_rect){0};
+    g_vka_mm.obj_bounds_init = 0;
+}
+
 static void test_wid_routing_and_stability(void) {
     float fb[64]; memset(fb, 0, sizeof fb);
     fb[8 + 0] = 2.f / 1920.f; fb[8 + 5] = -2.f / 1080.f; fb[8 + 10] = 1.f;
@@ -1237,6 +1269,7 @@ int main(void) {
     test_left_world_marker_stays();
     test_backing_edge_and_unknown_ring();
     test_wid_routing_and_stability();
+    test_escort_crop_stays_put_when_marker_pulses();
     test_zero_area_minimap_and_present_reset();
     test_late_centre_plate_keeps_staging();
     test_stream_modes();

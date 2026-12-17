@@ -93,6 +93,8 @@ static struct {
     uint32_t frame_counter, mm_ttl, obj_ttl, lhud_ttl;
     int saw_mm_frame, saw_obj_frame, saw_lhud_frame;
     int in_hud_pass, pass_opaque_fs, pass_modal, pass_dialog;
+    int escort_anchor_valid;
+    float escort_anchor_y;
     int pass_mm_hit, pass_obj_hit, obj_bounds_init, pass_obj_icon, pass_obj_pill, pass_obj_text, cand_obj_text;
     int pass_lhud_any, pass_lhud_top, prev_lhud_top, nfp, fr_modal, pass_modal_late, mm_open, nwm_cur, nwm_prev;
     int fr_menu_band, prev_fr_menu_band, fr_wid_seen, prev_fr_wid_seen;
@@ -335,7 +337,7 @@ static int vka_mm_is_center_reset(const float *mn, const float *mx, float w) {
 static inline void vka_minimap_note_draw_pane_id(uint32_t id) { g_vka_mm.cur_pane_id = id; }
 static void vka_minimap_note_draw_wid(uint8_t wid) {
     uint8_t base = wid & 0x7fu;
-    g_vka_mm.cur_wid = base <= KTGL_WID_CURRENCY ? base : 0u;
+    g_vka_mm.cur_wid = base <= KTGL_WID_ESCORT_HP ? base : 0u;
     g_vka_mm.cur_wid_bg = (wid & (uint8_t)KTGL_WID_FLAG_BG) != 0u && g_vka_mm.cur_wid != 0u;
 }
 
@@ -387,6 +389,7 @@ static void vka_minimap_pass_begin(
     if (g_vka_mm.hud_state_frame != fr || g_vka_mm.hud_state_im != im->img) {
         g_vka_mm.hit_alert = g_vka_mm.hit_pickup = g_vka_mm.hit_currency = (vka_mm_rect){0};
         g_vka_mm.pass_mm_hit = 0; g_vka_mm.pass_mm_square = 0; g_vka_mm.mm_tbox_init = 0; g_vka_mm.pass_obj_hit = 0; g_vka_mm.obj_bounds_init = 0;
+        g_vka_mm.escort_anchor_valid = 0;
         g_vka_mm.pass_obj_icon = 0; g_vka_mm.pass_obj_pill = 0; g_vka_mm.pass_obj_text = 0; g_vka_mm.cand_obj_text = 0;
         g_vka_mm.obj_icon_cx = 0.f; g_vka_mm.obj_icon_core_w = 0.f;
         if (g_vka_mm.nwm_cur || g_vka_mm.pass_lhud_top) {
@@ -1314,7 +1317,14 @@ static int vka_mm_select_tagged(
     if (dest == KTGL_DEST_MM && (wid == KTGL_WID_MM_LABEL || wid == KTGL_WID_MM_LINK))
         return vka_mm_callout(cb, wid, hb, mn, mx);
     if (dest == KTGL_DEST_MM) return vka_mm_tagged_mm(cb, cnt, stt, c0_mask, hb, mn, mx);
-    if (dest == KTGL_DEST_OBJ) return vka_mm_tagged_obj(cb, cnt, hb, mn, mx);
+    if (dest == KTGL_DEST_OBJ) {
+        int routed = vka_mm_tagged_obj(cb, cnt, hb, mn, mx);
+        if (routed >= 0 && wid == KTGL_WID_ESCORT_HP && hb && g_vka_mm_tr.cls == 'o') {
+            g_vka_mm.escort_anchor_valid = 1;
+            g_vka_mm.escort_anchor_y = (mn[1] + mx[1]) * 0.5f;
+        }
+        return routed;
+    }
     return vka_mm_tagged_lhud(cb, hb, mn, mx);
 }
 
@@ -1384,7 +1394,8 @@ static int vka_minimap_select_target(
     }
     if (wid != 0u) g_vka_mm.fr_wid_seen = 1;
     uint8_t route = (wid == KTGL_WID_MM_LABEL || wid == KTGL_WID_MM_LINK) ? KTGL_WID_MINIMAP
-        : (wid == KTGL_WID_PICKUP || wid == KTGL_WID_CURRENCY) ? KTGL_WID_ITEMS : wid;
+        : (wid == KTGL_WID_PICKUP || wid == KTGL_WID_CURRENCY) ? KTGL_WID_ITEMS
+        : wid == KTGL_WID_ESCORT_HP ? KTGL_WID_OBJECTIVE : wid;
     uint8_t dest = route ? vka_mm_wid_dest(route) : KTGL_DEST_FALLBACK;
     if (dest != KTGL_DEST_FALLBACK) {
         int rc = vka_mm_select_tagged(cb, wid, dest, cnt, stt, c0_mask, blend_en, hb, mn, mx);
@@ -1502,6 +1513,28 @@ static void vka_mm_stage_ui_tex(VkCommandBuffer cb) {
     atomic_store_explicit(&g_vka_mm.ui_want, 2, memory_order_release);
 }
 
+/* The escort card's text and pulsing icon can change their draw bounds even
+ * while the card is stationary. Its health strip is a stable vertical anchor. */
+static void vka_mm_fit_escort_rect(void) {
+    if (!g_vka_mm.escort_anchor_valid || !g_vka_mm.obj_bounds_init) return;
+    float h = (float)g_vka_mm.pass_h;
+    uint32_t w = (uint32_t)lrintf(h * 0.55f);
+    uint32_t height = (uint32_t)lrintf(h * 0.22f);
+    if (w > VKA_OBJ_MAX_W) w = VKA_OBJ_MAX_W;
+    if (w > g_vka_mm.pass_w) w = g_vka_mm.pass_w;
+    if (height > VKA_OBJ_MAX_H) height = VKA_OBJ_MAX_H;
+    if (height > g_vka_mm.pass_h) height = g_vka_mm.pass_h;
+    w &= ~3u;
+    int32_t x = (int32_t)(g_vka_mm.pass_w - w);
+    int32_t y = (int32_t)lrintf(g_vka_mm.escort_anchor_y - height * (vka_origin_ll() ? 0.30f : 0.70f));
+    if (y < 0) y = 0;
+    if (y + (int32_t)height > (int32_t)g_vka_mm.pass_h) y = (int32_t)(g_vka_mm.pass_h - height);
+    if (w < 64u || !height || g_vka_mm.obj_umin_x < (float)x
+            || fmaxf(0.f, g_vka_mm.obj_umin_y) < (float)y
+            || fminf(h, g_vka_mm.obj_umax_y) > (float)(y + (int32_t)height)) return;
+    g_vka_mm.hit_obj = (vka_mm_rect){x, y, w, height};
+}
+
 static void vka_minimap_pass_end(VkCommandBuffer cb, vka_img *im) {
     int was = g_vka_mm.in_hud_pass, cleared = g_vka_mm.pass_hud_cleared;
     int mh = g_vka_mm.pass_mm_hit, oh = g_vka_mm.pass_obj_hit, op = g_vka_mm.pass_opaque_fs, md = g_vka_mm.pass_modal;
@@ -1541,6 +1574,7 @@ static void vka_minimap_pass_end(VkCommandBuffer cb, vka_img *im) {
         g_vka_mm.saw_mm_frame = 1; g_vka_mm.frame_got_mm = fr; g_vka_mm.saved_hit_img = im->img;
     }
     if (oh) {
+        vka_mm_fit_escort_rect();
         if (g_vka_mm.hit_obj.w < 64u && g_vka_mm.prev_hit_obj.w >= 64u) g_vka_mm.hit_obj = g_vka_mm.prev_hit_obj;
         g_vka_mm.prev_hit_obj = g_vka_mm.hit_obj;
         vka_mm_stream_stage(&g_vka_mm.obj, cb, &g_vka_mm.hit_obj);
