@@ -1257,6 +1257,28 @@ static void test_modal_stencil_stale_rect_and_inactive_meta(void) {
     g_vka_mm.fr_wid_seen = 0; g_vka_mm.prev_fr_wid_seen = 0;
 }
 
+static void test_no_companion_keeps_main_target(void) {
+    vka_img im = { .img = 55ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
+    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
+    VkRect2D area = {{0, 0}, {1920u, 1080u}};
+    int32_t meta[5] = {0};
+    nxhost_companion_minimap_enable(0);
+    nxhost_companion_minimap(NULL, 0, meta);
+    nxhost_companion_objective(NULL, 0, meta);
+    for (int on = 0; on <= 1; on++) {
+        if (on) nxhost_companion_minimap_enable(1);
+        vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM,
+            area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+        assert(g_vka_mm.in_hud_pass == on);
+        assert(g_vka_mm.cur_hud == 0 && !vka_minimap_skip_draw());
+        vka_minimap_pass_end(1ull, &im);
+    }
+    nxhost_companion_minimap_enable(0);
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM,
+        area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    assert(g_vka_mm.in_hud_pass == 0 && g_vka_mm.cur_hud == 0 && !vka_minimap_skip_draw());
+}
+
 int main(void) {
     test_proj_decode();
     test_pass_462636();
@@ -1279,6 +1301,7 @@ int main(void) {
     test_menu_modal_blocks_tagged_and_untagged_scroll();
     test_menu_modal_opaque_multipass_and_onfirst();
     test_modal_stencil_stale_rect_and_inactive_meta();
+    test_no_companion_keeps_main_target();
     {
         uint8_t sa = 1u, da = 0u, oa = 0u, mk = 0x7u;
         assert(vka_hud_override_blend(1u, 6u, 7u, 0u, &sa, &da, &oa, &mk) == 1);

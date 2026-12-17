@@ -59,7 +59,7 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
     private final int[] currencyMeta = new int[4];
     private Bitmap minimapBmp, objBmp, lhudBmp;
     private int presDisplayId = -1, lastPublishedTab = -1;
-    private boolean started, resumed, closed, drawerOpen;
+    private boolean started, resumed, closed, drawerOpen, artInitialized;
 
     private final Runnable pollTask = new Runnable() {
         @Override public void run() {
@@ -91,11 +91,6 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
         for (int i = 0; i < WarriorsCompanionModel.STREAM_COUNT; i++) {
             int mode = Prefs.companionStreamMode(activity, titleId, i);
             this.model.streamMode[i] = mode >= 0 && mode <= WarriorsCompanionModel.ON_NEITHER ? mode : 0;
-        }
-        this.art.loadCached(activity);
-        syncArtFlags();
-        if (!this.art.hasAllPadArt()) {
-            this.art.harvestFromGameDirsAsync(activity, harvestDirs(), model.gameKind, this::onArtUpdated);
         }
         this.dm = (DisplayManager) activity.getSystemService(Context.DISPLAY_SERVICE);
         if (this.dm != null) this.dm.registerDisplayListener(this, ui);
@@ -243,7 +238,12 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
         try {
             WarriorsCompanionPresentation p = new WarriorsCompanionPresentation(activity, target, model, art, makeActions());
             p.setOnDismissListener(dlg -> {
-                if (presentation == p) { presentation = null; presView = null; presDisplayId = -1; }
+                if (presentation == p) {
+                    presentation = null;
+                    presView = null;
+                    presDisplayId = -1;
+                    schedulePoll();
+                }
             });
             p.show();
             presentation = p;
@@ -301,7 +301,11 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
 
     private void schedulePoll() {
         ui.removeCallbacks(pollTask);
-        if (!closed && resumed && anyVisible()) ui.post(pollTask);
+        if (!closed && resumed && anyVisible()) {
+            ui.post(pollTask);
+        } else {
+            Native.companionMinimapEnable(false);
+        }
     }
 
     private void invalidateViews() {
@@ -310,6 +314,12 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
     }
 
     private void refreshNow() {
+        if (closed || !resumed || !anyVisible()) return;
+        if (!artInitialized) {
+            artInitialized = true;
+            art.loadCached(activity);
+            if (!art.hasAllPadArt()) rescanArt();
+        }
         long now = SystemClock.elapsedRealtime();
         String text = Native.companionDetail(ints, flts);
         if (text != null) model.update(ints, flts, text, now);
@@ -561,5 +571,5 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
 
     @Override public void onDisplayAdded(int id) { ensurePresentation(); schedulePoll(); }
     @Override public void onDisplayRemoved(int id) { ensurePresentation(); schedulePoll(); }
-    @Override public void onDisplayChanged(int id) { ensurePresentation(); }
+    @Override public void onDisplayChanged(int id) { ensurePresentation(); schedulePoll(); }
 }

@@ -1763,7 +1763,6 @@ static void vka_mm_copy_rgba(uint8_t *dst, const uint8_t *src, uint32_t w, uint3
 __attribute__((visibility("default")))
 int nxhost_companion_minimap(uint8_t *rgba_out, int max_bytes, int32_t meta[5]) {
     if (!meta) return 0;
-    atomic_store_explicit(&g_vka_mm.want_active, 1, memory_order_release);
     uint32_t client_seq = (uint32_t)meta[2];
     int updated = 0;
     pthread_mutex_lock(&g_vka_mm.mu);
@@ -1830,7 +1829,6 @@ int nxhost_companion_currency(uint8_t *out, int cap, int32_t meta[4]) {
 static int vka_mm_read_overlay_stream(
     vka_mm_stream *st, uint32_t ttl, int saw_frame, uint8_t *rgba_out, int max_bytes, int32_t meta[4]) {
     if (!meta) return 0;
-    atomic_store_explicit(&g_vka_mm.want_active, 1, memory_order_release);
     uint32_t client_seq = (uint32_t)meta[2];
     int updated = 0;
     pthread_mutex_lock(&g_vka_mm.mu);
