@@ -1284,6 +1284,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 - `FSR 3.1 depth flip: the shaders are not in this build` appears when FSR first runs. Calls with forward depth use the fallback upscaler. → [Android builds omit the FSR depth conversion shader](../reference/rendering.md#android-builds-omit-the-fsr-depth-conversion-shader)
 - A docked title spends most of its GPU time on one neural dispatch. The log says `not replaced (DM_VK_NDSR)` even with SGSR selected. Forcing one input encoding across games can darken or wash out the scene. → [Android NDSR output formats and input encoding](../reference/rendering.md#android-ndsr-output-formats-and-input-encoding)
 - Shrine passes lose colour data when multiple attachment slots name one view. → [Duplicate colour views lose the written tile](../reference/rendering.md#duplicate-colour-views-lose-the-written-tile)
+- on devices without native `VK_EXT_mesh_shader` (Turnip on Adreno 740, or Qualcomm proprietary drivers using compute emulation), mesh compute look-ahead stops at `RenderControl` commands inside an active pass (`21.0` stops/frame in Kokiri Forest), splitting mesh compute batches into `2.24` draws/batch (`4.22` draws/split pass). → [Render conditions stop mesh compute look-ahead on the Vulkan replay (Android)](../reference/rendering.md#render-conditions-stop-mesh-compute-look-ahead-on-the-vulkan-replay-android)
 
 ## Shaders
 

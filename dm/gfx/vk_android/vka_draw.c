@@ -419,6 +419,7 @@ static int rt_key_same(const rt_key *a, const rt_key *b) {
     return 1;
 }
 static int rt_same(const p_set_rt *rt, int has_rt, const rt_key *k) { rt_key a = rt_key_of(rt, has_rt); return rt_key_same(&a, k); }
+int vka_rt_same(const p_set_rt *a, int ha, const p_set_rt *b, int hb) { rt_key kb = rt_key_of(b, hb); return rt_same(a, ha, &kb); }
 // ---------- Classic render passes (DM_VK_CLASSIC_RP) ----------
 // The game's passes as VkRenderPass objects begun with an imageless VkFramebuffer instead of dynamic rendering. Qualcomm's driver (Adreno 740, 512.863) spends 13 us of
 // CPU in a vkCmdBeginRendering + vkCmdEndRendering pair at the least and ~40 us in Donkey Kong Bananza's level (a quarter of the encoder thread, with ~110 passes a frame);

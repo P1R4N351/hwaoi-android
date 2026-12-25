@@ -160,10 +160,17 @@ static output *output_make(uint32_t words) {
 }
 enum { MEMU_BEGIN, MEMU_ADD, MEMU_SETUP, MEMU_TASK, MEMU_DIST, MEMU_MESH, MEMU_END };
 static struct { int rc_skip; } S;
-static int g_memu_cover, limit = 128, counts[7];
+static int g_memu_cover, limit = 128, counts[7], g_memu_rc_on;
+static uint32_t g_memu_walk_max, g_memu_rc_left;
+static uint64_t g_memu_rc_fence;
+static int memu_cond(void) { return 0; }
+static uint64_t vka_done(void) { return 7; }
+static void memu_rc_clear(void) { g_memu_rc_on = 0; g_memu_rc_left = 0; g_memu_walk_max = 0; }
 static int vka_memu_batch_limit(void) { return limit; }
-static int memu_walk(const uint8_t *p, int phase, int max) {
+static int memu_walk(const uint8_t *p, int phase, int max, uint32_t *steps_out) {
+    (void)p;
     if (phase < 0) return 1;
+    if (steps_out) *steps_out = 1;
     return counts[phase] = max < 8 ? max : 8;
 }
 static void vka_memu_batch(int phase, void *d, void *dw, void *p, int i, int bars) {
@@ -197,7 +204,7 @@ int main(void) {
 
     def test_switches_documented(self):
         env = (REPO / 'docs/env_switches.tsv').read_text()
-        for name in ('DM_VK_MESH_EMU', 'DM_VK_MESH_EMU_MB'):
+        for name in ('DM_VK_MESH_EMU', 'DM_VK_MESH_EMU_BAR', 'DM_VK_MESH_EMU_COND', 'DM_VK_MESH_EMU_MB'):
             self.assertRegex(env, r'(?m)^%s\t' % name)
 
 
