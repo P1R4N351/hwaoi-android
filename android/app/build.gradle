@@ -45,6 +45,7 @@ if (nxLive && !(signStore && signAlias && signPass && new File(signStore).isFile
 // -PnxMinSdk=31 lowers the APK's minSdk from 33 to 31 (Android 12/12L) for an experimental test build (internal android12 note); the default stays 33. Only 31..33 are accepted.
 def nxMinSdk = (providers.gradleProperty('nxMinSdk').getOrElse('33') as int)
 if (nxMinSdk < 31 || nxMinSdk > 33) throw new GradleException("nxMinSdk must be 31, 32 or 33, not $nxMinSdk")
+def nxApplicationId = providers.gradleProperty('nxApplicationId').getOrElse('')
 def nxLabel = providers.gradleProperty('nxLabel').getOrElse(nxApp ? "Banana Native $nxApp" : '')
 // The build tag the launcher shows over the game and in its main screen, and writes as the first line of each game log: branch@commit[+dirty] (no build time: the commit and the signer identify a build)
 def gitOut = { List<String> a -> try { providers.exec { commandLine(['git'] + a); ignoreExitValue = true }.standardOutput.asText.get().trim() } catch (Exception e) { '' } }
@@ -325,9 +326,9 @@ android {
     ndkVersion = '30.0.16248370'
 
     defaultConfig {
-        applicationId nxLive ? 'dev.bananative.app' : nxPlay ? 'dev.nxnative.android.play' : nxApp ? "dev.nxnative.android.$nxApp" : 'dev.nxnative.android'
-        resValue 'string', 'app_name', nxLive && nxReleaseKind == 'preview' ? 'Banana Native Preview' :
-                (nxPlay || nxLive ? 'Banana Native' : nxApp ? nxLabel : 'Banana Native test')
+        applicationId nxApplicationId ?: (nxLive ? 'dev.bananative.app' : nxPlay ? 'dev.nxnative.android.play' : nxApp ? "dev.nxnative.android.$nxApp" : 'dev.nxnative.android')
+        resValue 'string', 'app_name', nxLabel ? nxLabel : (nxLive && nxReleaseKind == 'preview' ? 'Banana Native Preview' :
+                (nxPlay || nxLive ? 'Banana Native' : nxApp ? "Banana Native $nxApp" : 'Banana Native test'))
         minSdk nxMinSdk
         targetSdk 35
         versionCode nxVersionCode
