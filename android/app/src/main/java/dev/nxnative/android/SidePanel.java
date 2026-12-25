@@ -864,7 +864,28 @@ final class SidePanel extends FrameLayout {
         resolutionRow();
 
         picture();
-
+        if (WarriorsCompanionController.supports(game()) && act instanceof GameActivity) {
+            GameActivity ga = (GameActivity) act;
+            head(Tx.s(R.string.game_companion_hud));
+            android.widget.CheckBox drawer = new android.widget.CheckBox(act);
+            drawer.setText(Tx.s(R.string.game_companion_drawer));
+            drawer.setChecked(ga.companionDrawerOpen());
+            drawer.setOnCheckedChangeListener((b, on) -> ga.companionDrawer(on));
+            box.addView(drawer);
+            android.widget.CheckBox ovSecond = new android.widget.CheckBox(act);
+            ovSecond.setText(Tx.s(R.string.game_overlay_second_screen));
+            ovSecond.setChecked(Prefs.overlayOnSecondScreen(act));
+            ovSecond.setOnCheckedChangeListener((b, on) -> Prefs.overlayOnSecondScreen(act, on));
+            box.addView(ovSecond);
+            android.widget.CheckBox stickSync = new android.widget.CheckBox(act);
+            stickSync.setText(Tx.s(R.string.game_bifrost_brightness));
+            stickSync.setChecked(Prefs.bifrostScreenSync(act));
+            stickSync.setOnCheckedChangeListener((b, on) -> {
+                Prefs.bifrostScreenSync(act, on);
+                BifrostBridge.syncScreenBrightness = on;
+            });
+            box.addView(stickSync);
+        }
         head(Tx.s(R.string.settings_overlay));
         Overlay.rows(act, box, null, game());   // the running game's own overlay from now on
     }

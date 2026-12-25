@@ -19,6 +19,7 @@ UNDOCUMENTED = {
     'Extra environment': 'testers only (env lines)',
     'Sample games': 'a test-build switch that shows made-up tiles',
     'ADB control (debug)': 'a debug switch for developers and testers, off for players',
+    'Stick LEDs (Bifrost)': 'optional AYN Thor stick-LED bridge shown only for Age of Imprisonment',
 }
 BAD_CHARS = set('›⋯−✕')   # > as a single quote, midline ellipsis, minus sign, multiplication X: Forgejo flags them as ambiguous
 

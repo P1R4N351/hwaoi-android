@@ -68,6 +68,9 @@ def payoff(gap):   # the Gaps order: open gaps, then blocked, kept and unreviewe
 
 # The host's build-keyed rows: (table, the start of the row's label ('' = any), main build ('' = any), entry); the first that fits classifies a row
 HOST_BINDING = [
+    ('', '', '659cb288b5c5b2b49853add616c0d5bf', {'what': 'Age of Imprisonment KTGL UI widget tagger in main v196608', 'now': 'build', 'goal': 'game', 'purpose': 'second screen',
+     'why': 'the tagger hooks 38 KTGL Render2 and display-list sites at fixed addresses of this build to attribute HUD draws by pane source',
+     'blocked': 'one build on hand; disabled unless the AoI companion is active or DM_KTGL_TAG=0'}),
     ('', '', 'b1f12fd919eae86ab8a978317677e64b', {'what': "Z-A's local Mystery Gift login completion", 'now': 'build', 'goal': 'game', 'purpose': 'runtime',
      'why': "the game's own request runs a publisher login before BCAT and the state and success branch are fixed for this build",
      'checked': 'original words and completion branch in Z-A 2.0.2; gameplay verification open'}),

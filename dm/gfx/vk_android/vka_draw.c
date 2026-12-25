@@ -29,6 +29,7 @@
 #include "vka_dsplanes.h"
 #include "vka_rp_area.h"
 #include "vka_fgrules.h"
+#include "vka_minimap.h"
 #include <math.h>
 #include <stdio.h>
 #include <stddef.h>
@@ -188,6 +189,7 @@ int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
     case OP_PRIM_RESTART: d->restart = *(const p_prim_restart *)a; break;
     case OP_PATCH_SIZE: d->patch_size = ((const p_patch_size *)a)->size; break;
     case OP_RAST_DISCARD: d->rast_discard = ((const p_rast_discard *)a)->on; break;
+    case OP_UI_TAG: d->ui_wid = (uint8_t)((const p_ui_tag *)a)->wid; d->ui_pane_id = ((const p_ui_tag *)a)->pad; break;
     default: return 0;
     }
     return 1;
@@ -575,6 +577,9 @@ void vka_rp_end(void) {
     vka_barrier_stages(g_cb, src, acc, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
     vka_fgui_pass_end(g_cb);   // the pre-UI / UI layer snapshots at their passes' ends (vka_fgui.c)
     vka_xp_ts(g_cb, 1);
+    if (R.nci > 0 && R.cim[0]) {
+        vka_minimap_pass_end(g_cb, R.cim[0]);
+    } else vka_minimap_pass_abort();
     bcrt_flush();        // block-compressed targets drawn through shadows: their blocks back (bcrt_attach)
     ub_flush();          // inline uniform updates deferred during the pass: copied into placed guest RAM
     vka_tf_flush(g_cb);  // what the pass's draws captured by transform feedback: copied into the game's buffers (vka_tf.c)
@@ -809,6 +814,8 @@ static vka_img *depth_color_image(uint32_t w, uint32_t h) {
     return im && (im->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) && vka_tex_own(im, g_cb) ? im : NULL;
 }
 
+static void inst_reset(void);
+
 static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, const vka_dstate *d, int vp_unbound, const vka_shader *fs) {
     if (R.on) { if (rp_area_fits(sc, has_sc, d, rt, has_rt, vp_unbound)) return 1; vka_rp_end(); }   // a draw outside a narrowed area ends it (a SET_RT of other targets did already: draw_body)
     if (vka_ind_split()) { void vka_part_split(void); vka_part_split(); }   // DM_VK_IND_PEEK=4: the work before this pass in a part of its own (ind_peek)
@@ -1011,6 +1018,11 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
         if ((!(sel & 1) || cur != last) && (!(sel & 2) || dp->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) && (!(sel & 4) || lastw >= 8192)) vka_xp_ts(g_cb, 4);
         last = cur; lastw = w;
     }
+    if (n == 1 && !R.classic && R.nci > 0 && R.cim[0] && s_im[0] == R.cim[0]) {
+        vka_minimap_pass_begin(g_cb, R.cim[0], layers, w, h, R.cf[0], R.area, ca[0].imageView, ca[0].imageLayout,
+                               dp, sp, ca[0].loadOp == VK_ATTACHMENT_LOAD_OP_LOAD, R.classic);
+    } else vka_minimap_pass_abort();
+    if (vka_minimap_in_hud_pass()) inst_reset();
     if (!R.classic) vk.vkCmdBeginRendering(g_cb, &ri);
     if (V.vrs) vrs_pass(ca, n, dp || sp);   // the pass's fragment shading rate (DM_VK_VRS)
     R.on = 1; vka_n_rp++;
@@ -1113,6 +1125,7 @@ int vka_rp_clear(const p_set_rt *rt, int has_rt, const vka_dstate *d, const vka_
         if (cw & VKDS_DEPTH) R.zwrote = 1; if (cw & VKDS_STENCIL) R.swrote = 1;
     }
     VkClearAttachment ca = {c->asp, ci >= 0 ? (uint32_t)ci : 0, c->in}; VkClearRect cr = {rc, 0, nl};
+    if (ci == 0 && vka_minimap_bind_main(g_cb)) vka_dyn_invalidate();
     vka_oq_pass_end();   // a clear adds no samples on NVN: outside any occlusion query (the next draw begins another)
     vk.vkCmdClearAttachments(g_cb, 1, &ca, 1, &cr);
     if (c->whole && c->fmt == c->im->f.vk) vka_tex_cleared(c->im, c->asp, c->lv, c->l0, c->nl);
@@ -3074,9 +3087,24 @@ static void rd_run(const vka_dstate *d) {
     } else if (g_rd_prev && !R.on && VKA_ENV("DM_VK_RD_TOUCH", 0)) rd_touch();
     g_rd_prev = rd;
 }
+static void vka_mm_trace_cur_draw(
+    int mesh, const vka_shader *vs, const vka_shader *fs,
+    uint8_t src, uint8_t dst, uint8_t op, uint8_t srca, uint8_t dsta, uint8_t opa) {
+    if (!g_vka_mm_tr.on || !g_vka_mm_tr.valid) return;
+    const vka_img *t0_ = NULL; int nt_ = 0;
+    int n_ = (!mesh && fs) ? (g_wk.n[1] < 16 ? g_wk.n[1] : 16) : 0;
+    for (int i_ = 0; i_ < n_; i_++) {
+        const vka_res *r_ = &g_wk.r[1][i_];
+        if (r_->what != VKA_R_TEX || !r_->tid || vka_tex_id_is_buffer(r_->tid)) continue;
+        if (!t0_) t0_ = vka_tex_id_img(r_->tid, g_cb);
+        nt_++;
+    }
+    vka_minimap_trace_blend(src, dst, op, srca, dsta, opa);
+    vka_minimap_trace_draw(vs ? vs->key : 0u, fs ? fs->key : 0u, t0_, nt_);
+}
 static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, const p_draw *dw, const p_draw_idx *di) {
     if ((!dw && !di) || !g_cb || !draws_on() || !statics()) { g_skipped++; return; }
-    if (RUN.open && RUN.fast && di && !dw && g_inst_on && inst_fast(d, rt, has_rt, sc, has_sc, di)) {   // DM_VK_INSTANCE: the run's next object, no walk
+    if (RUN.open && RUN.fast && !vka_minimap_in_hud_pass() && di && !dw && g_inst_on && inst_fast(d, rt, has_rt, sc, has_sc, di)) {   // DM_VK_INSTANCE: the run's next object, no walk
         if (VKA_ENV("DM_VK_SHADER_STATS", 0) && g_ss_last >= 0) { ss_ent *e = &g_ss[g_ss_last]; e->draws++; e->joined++; e->inst++; e->verts += di->count > 0 ? di->count : 0; ss_tick(); }
         return;
     }
@@ -3339,6 +3367,40 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         VRED("pixel shader %016llx: a SRC1 blend factor with no dual-source module (%s): the second source reads as zero", (unsigned long long)(fs ? fs->key : 0),
              !V.dual_src ? "the device has no dualSrcBlend" : variant != DMSH_VK_MOD_BASE ? "an integer-output variant"
              : "only target 0 takes a second source, from a pixel shader whose colour outputs are exactly the float outputs 0 and 1"); }
+    {
+        uint32_t mm_vin = (!mesh && sh[0] && sh[0]->e) ? sh[0]->e->vin_mask : 0u;
+        if (vka_minimap_in_hud_pass()) {   // the texture this draw samples first, for the classifier (the objective ring is known by it)
+            uint64_t mm_tex = 0u;
+            int n_ = (!mesh && sh[1]) ? (g_wk.n[1] < 16 ? g_wk.n[1] : 16) : 0;
+            for (int i_ = 0; i_ < n_ && !mm_tex; i_++) {
+                const vka_res *r_ = &g_wk.r[1][i_];
+                if (r_->what != VKA_R_TEX || !r_->tid || vka_tex_id_is_buffer(r_->tid)) continue;
+                const vka_img *t_ = vka_tex_id_img(r_->tid, g_cb);
+                if (t_) mm_tex = t_->serial;
+            }
+            vka_minimap_note_draw_tex(mm_tex);
+        }
+        vka_minimap_note_draw_wid(d->ui_wid);
+        vka_minimap_note_draw_pane_id(d->ui_pane_id);
+        if (vka_minimap_select_target(g_cb, d, mm_vin, dw, di, mesh, ind, d->ds.st,
+                (R.df != VK_FORMAT_UNDEFINED && d->ds.dt), k.att[0].mask, k.att[0].en)) {
+            if (RUN.open) inst_close();
+            vka_dyn_invalidate();
+        }
+        if (vka_minimap_skip_draw()) {
+            if (RUN.open) inst_close();
+            vka_mm_trace_cur_draw(mesh, sh[0], sh[1],
+                k.att[0].src, k.att[0].dst, k.att[0].op, k.att[0].srca, k.att[0].dsta, k.att[0].opa);
+            return;
+        }
+        _Static_assert(VK_BLEND_FACTOR_ZERO == 0 && VK_BLEND_FACTOR_ONE == 1
+            && VK_BLEND_FACTOR_SRC_ALPHA == 6 && VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA == 7
+            && VK_BLEND_OP_ADD == 0, "vka_hud_override_blend factors");
+        if (vka_minimap_on_hud_target() && sh[1] && (sh[1]->fcomp[0] & 0x8u)) {
+            (void)vka_hud_override_blend(k.att[0].en, k.att[0].src, k.att[0].dst, k.att[0].op,
+                &k.att[0].srca, &k.att[0].dsta, &k.att[0].opa, &k.att[0].mask);
+        }
+    }
 
     PT(3);
     if (!mesh) vin_build_kept(d, sh[0], &k);
@@ -3360,7 +3422,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     // instanced pipeline stays bound) or start one (decided at the sets, below)
     VkBuffer i_ib = VK_NULL_HANDLE; VkDeviceSize i_io = 0; VkIndexType i_it = VK_INDEX_TYPE_UINT16;
     int list_restart = !mesh && di && !di->ind && !expand && d->restart.on && topo == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    int icand = g_inst_on && !list_restart && !mesh && di && !di->ind && !expand && di->instances <= 1 && d->b.base_instance == 0 && sh[1] && !sh[2] && !sh[3] && !sh[4] && !d->rast_discard && !tfc   // (a capture is drawn alone)
+    int icand = g_inst_on && !vka_minimap_in_hud_pass() && !list_restart && !mesh && di && !di->ind && !expand && di->instances <= 1 && d->b.base_instance == 0 && sh[1] && !sh[2] && !sh[3] && !sh[4] && !d->rast_discard && !tfc   // (a capture is drawn alone)
                 && !(k.vin_u | k.vin_s) && k.fs_variant == DMSH_VK_MOD_BASE && lay.push && vka_enc_on() && inst_ib(di, &i_ib, &i_io, &i_it);
     int ijoin = icand && RUN.open && p == RUN.base.p && DY.valid && DY.pipe == RUN.ipipe && vka_enc_total() == RUN.mark && inst_same_draw(&RUN.base, i_ib, i_io, i_it, di, d);
     if (!ijoin) {
@@ -3500,6 +3562,16 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         DY_SET(vp, v2, vk.vkCmdSetViewport(g_cb, 0, 1, &v2));
         vka_vp_adjust.on = 0;
     }
+    if (!mesh && sh[1] && vka_minimap_want_ui_tex()) {
+        int n_ = g_wk.n[1] < 16 ? g_wk.n[1] : 16;
+        for (int i_ = 0; i_ < n_; i_++) {
+            const vka_res *r_ = &g_wk.r[1][i_];
+            if (r_->what == VKA_R_TEX && r_->tid && !vka_tex_id_is_buffer(r_->tid))
+                vka_minimap_note_fs_tex(vka_tex_id_img(r_->tid, g_cb), DY.dt);
+        }
+    }
+    vka_mm_trace_cur_draw(mesh, sh[0], sh[1],
+        k.att[0].src, k.att[0].dst, k.att[0].op, k.att[0].srca, k.att[0].dsta, k.att[0].opa);
     if (g_rtl_pass && rtl_room()) {   // DM_VK_RT_LOG: the draw's state
         char cm[200]; size_t cn = 0;
         for (uint32_t i = 0; i < R.ncolor && cn < sizeof cm; i++) if (R.cf[i]) cn += (size_t)snprintf(cm + cn, sizeof cm - cn, " c%u mask %x out %x blend %d(%d,%d,%d/%d,%d,%d)", i, k.att[i].mask,

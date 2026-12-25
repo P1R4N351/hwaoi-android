@@ -101,6 +101,8 @@ typedef struct {
     uint32_t rec_id;                     // The current or last recording's serial (hle_nvn.c BeginRecording): its own host-lent segments are not freed by its own writes (hostseg_written)
     uint32_t own_back;                   // end - the recording's first byte in the current segment: its first record there, or the write position where a record did not fit (0 = none yet);
                                          // a segment the host lends hangs off [that byte, write position) (hle_nvn.c cmd_own, hostseg_take)
+    uint8_t last_wid;
+    uint32_t last_pane_id;
 } cmd_t;                                                                                   FITS(cmd_t, NVNcommandBuffer);
 
 // ---------- State objects (defaults follow the NVN / GL defaults) ----------
@@ -184,6 +186,7 @@ enum {
     OP_PATCH_SIZE,   // SetPatchSize (p_patch_size)
     OP_AS_BUILD,   // expanded into inline buffer updates at submit
     OP_AS_EXEC, OP_AS_COPY, OP_BIND_AS, OP_RT_DISPATCH,
+    OP_UI_TAG,
     OP_COUNT_
 };
 // Payload (immediately follows op_hdr)
@@ -341,6 +344,7 @@ typedef struct { uint16_t compute, offset; uint32_t size; uint8_t data[]; } p_pu
 typedef struct { int32_t index, pad; uint64_t addr, size; } p_tf_bind;   // BindTransformFeedbackBuffer(s): one record per buffer (index 0-3)
 typedef struct { int32_t what, pad; uint64_t ctl; } p_tf_state;          // what: 0 begin, 1 end, 2 pause, 3 resume; ctl = the game's 32-byte control buffer
 typedef struct { int32_t on; } p_rast_discard;
+typedef struct { uint32_t wid, pad; } p_ui_tag;
 
 // Entry point of the Metal replay layer (nvn_mtl.m): replays a set of command handles into the current submission
 void mtl_exec(const uint8_t *handle);
@@ -364,6 +368,9 @@ void mtl_ub_present(double iv_ms);   // Same-process alternating measurement (DM
 double mtl_gpu_ms(uint64_t f);
 void mtl_ab_gpu(uint64_t f, double gpu_ms, double frame_ms);   // DM_AB phases (nvn_mtl.m)
 void mtl_sub_index(const uint64_t *h, int n);   // Start of submission: build the store lookahead index in replay order (nvn_mtl.m)
+void dm_nvn_enable_wid(void);
+void dm_nvn_set_wid(uint8_t w);
+uint8_t dm_nvn_cur_wid(void);
 void xv_test_counts(int *dc, int *viol);
 int mtl_gpu_span(uint64_t f, uint64_t *t0, uint64_t *t1);   // The frame's earliest GPUStart / latest GPUEnd (mach absolute time, ns); returns 0 if not all complete or there is no GPU time
 int mtl_gpu_done(uint64_t f, uint64_t *t1);   // 1 when all of frame f's GPU work completed (its latest end on the now_ns clock in *t1, 0 if not known), 0 while running, -1 if no record

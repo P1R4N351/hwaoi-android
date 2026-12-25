@@ -1776,4 +1776,11 @@
     <string name="home_pipeline_empty">No recorded draws yet. Play this game with pipeline learning enabled, then try again.</string>
     <string name="home_pipeline_error">Could not export pipelines.</string>
     <string name="home_pipeline_saved">Pipeline list saved.</string>
+    <string name="game_stick_leds_bifrost">Stick LEDs (Bifrost)</string>
+    <string name="game_stick_leds_bifrost_on">Follow hearts, pause subscreen, and Ocarina on AYN Thor (at launch)</string>
+    <string name="game_stick_leds_bifrost_off">Leave AYN Thor stick LEDs under Bifrost\'s own control</string>
+    <string name="game_companion_hud">Second screen</string>
+    <string name="game_companion_drawer">Show on main screen</string>
+    <string name="game_overlay_second_screen">Move dev HUD to second screen</string>
+    <string name="game_bifrost_brightness">Sync stick LEDs to screen brightness</string>
 </resources>

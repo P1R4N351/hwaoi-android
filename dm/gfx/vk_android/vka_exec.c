@@ -128,7 +128,11 @@ __attribute__((visibility("default"))) void nxhost_skip_status(char *buf, size_t
     int p = atomic_load_explicit(&g_skipw_pct, memory_order_acquire);
     if (n) { if (p > 0) snprintf(buf, n, "%d %s", p, g_skipw.causes); else buf[0] = 0; }
 }
+void vka_minimap_present(void);
+void dm_companion_present(uint64_t frame);
 void mtl_set_frame(uint64_t f) {
+    vka_minimap_present();
+    dm_companion_present(f);
     __atomic_store_n(&g_frame, f, __ATOMIC_RELAXED); vka_ctl_frame(f);
     { if (atomic_load_explicit(&vka_synclog_n, memory_order_relaxed) > 0) VLOG("sync frame %llu begins at %.2f ms", (unsigned long long)f, (now_ns() % 1000000000000ull) / 1e6); }
     skipwarn_frame(f);
@@ -171,6 +175,11 @@ void vka_rp_queue_activate(uint64_t serial) {
     if (S.serial) { if (i == g_nqs && g_nqs < NQS) g_nqs++; if (i < NQS) g_qs[i] = S; }
     for (i = 0; i < g_nqs; i++) if (g_qs[i].serial == serial) { S = g_qs[i]; return; }
     memset(&S, 0, sizeof S); S.serial = serial;
+}
+/* Called only from vka_present_fill on vk-replay after qs_force_all drains all queues. */
+void vka_rp_reset_ui_wid(void) {
+    S.d.ui_wid = 0u; S.d.ui_pane_id = 0u;
+    for (int i = 0; i < g_nqs; i++) { g_qs[i].d.ui_wid = 0u; g_qs[i].d.ui_pane_id = 0u; }
 }
 void vka_rp_queue_forget(uint64_t serial) {
     for (int i = 0; i < g_nqs; i++) if (g_qs[i].serial == serial) { g_qs[i] = g_qs[--g_nqs]; break; }
@@ -2117,7 +2126,7 @@ static int memu_allowed(uint32_t op) {
     case OP_REPORT_COUNTER: case OP_RESET_COUNTER: case OP_FENCE_SYNC: case OP_VIEWPORTS: case OP_DEPTH_RANGE: case OP_BIND_PROGRAM: case OP_BIND_STATE: case OP_BIND_VATTR:
     case OP_BIND_VSTREAM: case OP_BIND_VBUF: case OP_BIND_VBUF1: case OP_BIND_UBO: case OP_BIND_UBO_SMALL: case OP_BIND_SSBO: case OP_BIND_TEX: case OP_BIND_TEX1: case OP_BIND_SAMP:
     case OP_BIND_IMG: case OP_STENCIL: case OP_POLY_OFFSET: case OP_SET_TEX_POOL: case OP_SET_SAMP_POOL: case OP_BLEND_COLOR: case OP_DEPTH_CLAMP: case OP_TF_BIND: case OP_TF_STATE:
-    case OP_DEPTH_BOUNDS: case OP_RAST_DISCARD: case OP_VP_SWIZZLE: case OP_PRIM_RESTART: case OP_ALPHA_REF: case OP_PUSH_CONST: case OP_PATCH_SIZE: return 1;
+    case OP_DEPTH_BOUNDS: case OP_RAST_DISCARD: case OP_VP_SWIZZLE: case OP_PRIM_RESTART: case OP_ALPHA_REF: case OP_PUSH_CONST: case OP_UI_TAG: case OP_PATCH_SIZE: return 1;
     default: return 0;
     }
 }

@@ -219,6 +219,8 @@
     <string name="settings_update_backup_failed_message">Ці збереження не вдалося скопіювати. Ваші збереження не змінено.</string>
     <string name="settings_update_anyway">Все одно оновити</string>
     <string name="settings_up_to_date_on_stable">У вас актуальна версія на Stable (v%1$s). Дрібне виправлення v%2$s вийшло на каналі Hotfix.</string>
+    <string name="settings_small_fix_updates">Оновлення з дрібними виправленнями</string>
+    <string name="settings_small_fix_updates_help">Пропонувати випуски з дрібними виправленнями під час запуску застосунку. Вимкнено: пропонуються лише великі оновлення; «Перевірити оновлення» все одно показує найновіше. Наступне велике оновлення міститиме всі виправлення.</string>
     <string name="settings_player_wiki">Wiki для гравців</string>
     <string name="settings_remove_leftovers_and_old_files">Видалення залишків і старих файлів; збереження ніколи не зачіпаються</string>
     <string name="settings_sample_games">Тестові плитки ігор</string>
@@ -1232,6 +1234,8 @@
     <string name="err_this_game">цю гру</string>
     <string name="err_app_supports_only">Цей додаток підтримує лише %1$s (%2$s) %3$s.</string>
     <string name="err_or_word">" або "</string>
+    <string name="prepare_in_the_background_best_on">, у фоновому режимі, найкраще на зарядці). Можна призупинити будь-коли.</string>
+    <string name="prepare_the_game_plays_now_and">Гра запускається одразу й збирає шейдери під час гри; ця дія збере весь набір зараз (</string>
     <string name="prepare_build_them_there_scripts_pack">зберіть їх там (scripts/pack_android.py) і додайте бібліотеку через «Імпортувати бібліотеку».</string>
     <string name="prepare_the_game_plays_now_on">"Гра запускається зараз на старіших шейдерах; ті, що знадобляться й відсутні в бібліотеці, збиратимуться під час гри. "</string>
     <string name="prepare_build_all_on_the_game_2">«Зібрати всі» на сторінці гри створить весь набір зараз, а «Імпортувати бібліотеку» там само дозволяє додати набір, зібраний на комп\'ютері.</string>
@@ -1694,4 +1698,11 @@
     <string name="home_pipeline_empty">Даних ще немає. Пограйте з увімкненим навчанням конвеєрів і повторіть спробу.</string>
     <string name="home_pipeline_error">Не вдалося експортувати конвеєри.</string>
     <string name="home_pipeline_saved">Список збережено.</string>
+    <string name="game_stick_leds_bifrost">Підсвітка стіків (Bifrost)</string>
+    <string name="game_stick_leds_bifrost_on">Відстежувати серця, меню паузи та окарину на AYN Thor (під час запуску)</string>
+    <string name="game_stick_leds_bifrost_off">Залишити керування підсвіткою AYN Thor самому Bifrost</string>
+    <string name="game_companion_hud">Другий екран</string>
+    <string name="game_companion_drawer">Показати на головному екрані</string>
+    <string name="game_overlay_second_screen">Перенести HUD розробника на другий екран</string>
+    <string name="game_bifrost_brightness">Синхронізувати LED стіків з яскравістю</string>
 </resources>

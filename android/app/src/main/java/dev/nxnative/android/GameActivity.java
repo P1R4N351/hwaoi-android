@@ -69,7 +69,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private SecondScreenActivity.Watch screenWatch;
 
     private void updateSecondScreen() {
-        if (secondScreenMode == SecondScreenPolicy.OFF || !onScreen) return;
+        if (secondScreenMode == SecondScreenPolicy.OFF || !onScreen || WarriorsCompanionController.supports(titleId())) return;
         if (secondScreenMode == SecondScreenPolicy.AUTO && !SecondScreenActivity.held()) {
             if (resumedNow && screenWatch == null) screenWatch = SecondScreenActivity.watch(this, ui);
             return;
@@ -102,6 +102,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         @Override public void onDisplayRemoved(int id) { syncDisplay(); }
     };
     private PadMotion padMotion;   // a gamepad's own gyroscope and accelerometer as its player's six-axis sensor (PadMotion), the phone's own sensors stay the host's
+    private FrameLayout rootView;
+    private BifrostBridge bifrost;
+    private WarriorsCompanionController companion;
     private volatile Rumble rumble;   // the game's vibration on the controller's or the phone's vibrator
     private boolean input, started;
     private boolean clean;   // the saved clean picture: stats, log, tag, controls and the panel strip hidden together
@@ -150,6 +153,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         FrameLayout root = new FrameLayout(this);
         rootView = root;
         SurfaceView surface = new SurfaceView(this);
+        BifrostBridge.enabled = Prefs.bifrost(this, id);
+        BifrostBridge.syncScreenBrightness = Prefs.bifrostScreenSync(this);
         surface.getHolder().addCallback(this);
         root.addView(surface);
         // The log's last lines (tail()): bottom left, one block only as high as its text, so it stays clear of the build tag in the corner above
@@ -332,7 +337,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private static boolean skipShown;
     /** The last DM_VK_DRIVER= line of the run's environment (null: none, the system driver): which driver runs, for the notice's log line */
     private static String runDriverLine;
-    private FrameLayout rootView;
     private final Runnable skipRun = this::skipTick;
     private void skipTick() {
         if (skipShown || rootView == null) return;
@@ -520,13 +524,21 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private void fpsTick() {
         if (stopped || paused) { ui.postDelayed(this::fpsTick, 2000); return; }   // nothing to show: no readings (thermal, battery, the host's counters) while suspended
         boolean on = overlayOn();
-        CharSequence t = on ? stats.tick() : null, g = on && Prefs.overlayItem(this, "tag", titleId()) ? tag.getText() : null;
-        boolean host = tagBlock.host(g) & fpsBlock.host(t);   // both every time: a block that is off empties its corner
-        fps.setVisibility(!host && t != null ? View.VISIBLE : View.GONE);
-        tag.setVisibility(!host && g != null ? View.VISIBLE : View.GONE);
-        if (!host && t != null) {
-            String k = Overlay.key(t);
-            if (!k.equals(fpsShown)) { fps.setText(t); fpsShown = k; }   // the same text again would lay the window out again for nothing
+        boolean toSecond = Prefs.overlayOnSecondScreen(this)
+                && companion != null && companion.isSecondaryActive();
+        CharSequence t = (on || toSecond) ? stats.tick() : null;
+        CharSequence g = (on || toSecond) && Prefs.overlayItem(this, "tag", titleId()) ? tag.getText() : null;
+        if (companion != null) {
+            companion.setDevOverlay(g != null ? g.toString() : "", t != null ? t.toString() : "", toSecond);
+        }
+        CharSequence cornerT = toSecond ? null : t;
+        CharSequence cornerG = toSecond ? null : g;
+        boolean host = tagBlock.host(cornerG) & fpsBlock.host(cornerT);   // both every time: a block that is off empties its corner
+        fps.setVisibility(!host && cornerT != null ? View.VISIBLE : View.GONE);
+        tag.setVisibility(!host && cornerG != null ? View.VISIBLE : View.GONE);
+        if (!host && cornerT != null) {
+            String k = Overlay.key(cornerT);
+            if (!k.equals(fpsShown)) { fps.setText(cornerT); fpsShown = k; }   // the same text again would lay the window out again for nothing
         }
         ui.postDelayed(this::fpsTick, 500);
     }
@@ -765,6 +777,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
         if (prof != null && prof.vegetationDetail && !Prefs.fullVegetation(this, id)) env.add("DM_VK_VEGETATION=0");
         if (prof != null) env.addAll(prof.optionsEnv(packDir, optEnv -> Prefs.gameOption(this, id, optEnv)));
+        if (BifrostBridge.supports(id) && !Prefs.bifrost(this, id)) env.add("DM_BIFROST=0");
         Lsfg.env(this, env, titleId());   // frame generation: the user's Lossless.dll and the game's settings (its own, else Settings')
         GameUpscaler.env(this, id, env);   // the Upscaler (Game settings, the in-game panel): the game's own upscaler and the present's scaling
         if (Prefs.drsGame(id)) { int[] drs = Prefs.DRS[Prefs.drs(this, id)]; env.add("DM_DRS=" + drs[0] + "," + drs[1]); }   // dynamic resolution range (Prefs.DRS)
@@ -1660,6 +1673,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (modShadersDialog != null) { modShadersDialog.dismiss(); modShadersDialog = null; }
         stopFollowingMotionRotation();
         if (lsfgFollow != null) { lsfgFollow.run(); lsfgFollow = null; }
+        if (bifrost != null) { bifrost.close(); bifrost = null; }
+        if (companion != null) { companion.close(); companion = null; }
         if (layer != null) { layer.stop(); layer = null; }
         if (isFinishing()) SecondScreenActivity.close();
         TextInput.gone(this);
@@ -1868,6 +1883,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (!paused) { Native.motionStart(); padMotion.resume(); }
             GameKeepAlive.ensure(this, getIntent().getStringExtra("name"));   // likewise the keep-alive (onResume)
         } else syncMotionRotation(getDisplay());
+        if (bifrost == null) bifrost = BifrostBridge.create(this, titleId());
+        if (resumedNow && bifrost != null) bifrost.start();
+        if (companion == null) companion = WarriorsCompanionController.create(this, rootView, ui, titleId(), secondScreenMode);
+        if (companion != null) { companion.onStart(); if (resumedNow && !paused) companion.onResume(); }
         audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_UNKNOWN).build())
@@ -1987,6 +2006,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         paused = true;
         Native.lifecycle(4);
         Native.motionStop();
+        if (companion != null) companion.onPause();
         if (padMotion != null) padMotion.pause();
         if (rumble != null) rumble.stopAll();
         pausedView.setVisibility(View.VISIBLE);
@@ -2001,7 +2021,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         paused = false;
         pausedView.setVisibility(View.GONE);
         Native.lifecycle(5);
-        if (resumedNow) { Native.motionStart(); if (padMotion != null) padMotion.resume(); }
+        if (resumedNow) { Native.motionStart(); if (padMotion != null) padMotion.resume(); if (companion != null) companion.onResume(); }
     }
 
     /**
@@ -2107,6 +2127,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             else Native.note("audio focus asked for again on the return: refused");
         }
         Native.lifecycle(2);
+        if (companion != null) companion.onStart();
     }
     private void syncMotionRotation(Display display) {
         if (display == null) return;
@@ -2145,6 +2166,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         Native.lifecycle(3);
         followMotionRotation();
         if (!paused) { Native.motionStart(); if (padMotion != null) padMotion.resume(); }   // paused: the sensors stay off (they would wake the host at their rate for a frozen game); unpause starts them
+        if (bifrost != null) bifrost.start();
+        if (companion != null && !paused) companion.onResume();
     }
     private boolean resumedNow;
     @Override public void onTrimMemory(int level) {
@@ -2157,12 +2180,15 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         resumedNow = false;
         if (screenWatch != null) { screenWatch.stop(); screenWatch = null; }
         stopFollowingMotionRotation();
+        if (companion != null) companion.onPause();
+        if (bifrost != null) bifrost.pause();
         if (started) { Native.motionStop(); if (padMotion != null) padMotion.pause(); Native.lifecycle(0); }
         super.onPause();
     }
     @Override protected void onStop() {
         onScreen = false;
         ui.removeCallbacks(modeTick);
+        if (companion != null) companion.onStop();
         if (started) { stopped = true; if (!isChangingConfigurations()) hostInBackground = true; Native.lifecycle(1); }
         if (!isChangingConfigurations()) SecondScreenActivity.close();   // the game in the background (Home, the screen off): the other screen shows its home again
         super.onStop();
@@ -2434,4 +2460,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             return;
         }
     }
+    boolean companionDrawerOpen() { return companion != null ? companion.isDrawerOpen() : Prefs.companionDrawer(this, titleId()); }
+    void companionDrawer(boolean on) { if (companion != null) companion.setDrawerOpen(on); else Prefs.companionDrawer(this, titleId(), on); }
 }

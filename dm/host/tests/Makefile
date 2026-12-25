@@ -46,6 +46,8 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_touch_pa
 	$(B)/t_oot_shadow
 	$(B)/t_oot_foliage
 	$(B)/t_oot_fog
+	$(B)/t_ktgl_companion
+	$(B)/t_ktgl_wid
 	$(B)/t_dkb_wide
 	$(B)/t_mkw_wide
 	$(B)/t_xc3_wide
@@ -1016,6 +1018,10 @@ run: $(B)/t_oot_fog
 $(B)/t_oot_fog: t_oot_fog.c ../android/oot_fog.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wno-unused-function -I.. $(GINC) -o $@ t_oot_fog.c -lm -pthread
 
+run: $(B)/t_ktgl_companion
+$(B)/t_ktgl_companion: t_ktgl_companion.c ../android/ktgl_companion.h ../android/companion_state.h ../android/companion_trail.h ../android/companion_seq.h | $(B)
+	$(CLANG) -O1 -g -Wall -Wextra -Werror -o $@ t_ktgl_companion.c -lm
+
 run: $(B)/t_dkb_wide
 $(B)/t_dkb_wide: t_dkb_wide.c ../android/dkb_wide.c ../android/wide_shape.h ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wno-unused-function -I.. $(GINC) -o $@ t_dkb_wide.c -lm -pthread
@@ -1041,3 +1047,6 @@ $(B)/t_android_thread_name: t_android_thread_name.c ../plat/plat_thread_name.h |
 
 $(B)/t_nvn_cmdindex: t_nvn_cmdindex.c ../../gfx/nvn/nvn_cmdindex.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -o $@ $<
+run: $(B)/t_ktgl_wid
+$(B)/t_ktgl_wid: t_ktgl_wid.c ../hle_ktgl_ui_tag.c ../ktgl_ui_tag.h ../ktgl_wid_classify.h ../ktgl_wid_ids.h | $(B)
+	$(CLANG) -std=c11 -O1 -g -Wall -Wextra -Werror -Wno-unused-function -DKTGL_HOST_TEST -I.. -o $@ t_ktgl_wid.c ../hle_ktgl_ui_tag.c -lpthread

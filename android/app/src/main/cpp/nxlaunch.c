@@ -785,6 +785,214 @@ JNIEXPORT jstring JNICALL Java_dev_nxnative_android_Native_prepareStatus(JNIEnv 
     if (nxhost_pso_prepare_status) nxhost_pso_prepare_status(buf, sizeof buf);
     return (*env)->NewStringUTF(env, buf);
 }
+
+#pragma weak nxhost_companion_state
+int nxhost_companion_state(int64_t out[8]);
+#pragma weak nxhost_companion_set_page
+void nxhost_companion_set_page(int page);
+#pragma weak nxhost_companion_detail
+int nxhost_companion_detail(int32_t *ints, int max_ints, float *flts, int max_flts, char *txt, int max_txt);
+#pragma weak nxhost_companion_fire
+int nxhost_companion_fire(int action_id);
+#pragma weak nxhost_companion_abort_seq
+void nxhost_companion_abort_seq(void);
+#pragma weak nxhost_companion_pin
+int nxhost_companion_pin(int op, int slot, const char *label);
+#pragma weak nxhost_companion_pickup
+int nxhost_companion_pickup(uint8_t *rgba_out, int max_bytes, int32_t meta[4]);
+#pragma weak nxhost_companion_fly
+int nxhost_companion_fly(int k, uint8_t *rgba_out, int max_bytes, int32_t meta[4]);
+#pragma weak nxhost_companion_lhud_parts
+int nxhost_companion_lhud_parts(int32_t *out, int cap);
+#pragma weak nxhost_companion_currency
+int nxhost_companion_currency(uint8_t *rgba_out, int max_bytes, int32_t meta[4]);
+#pragma weak nxhost_companion_map_alert
+int nxhost_companion_map_alert(uint8_t *rgba_out, int max_bytes, int32_t meta[5]);
+#pragma weak nxhost_companion_minimap
+int nxhost_companion_minimap(uint8_t *rgba_out, int max_bytes, int32_t meta[5]);
+#pragma weak nxhost_companion_minimap_cycle
+int nxhost_companion_minimap_cycle(void);
+#pragma weak nxhost_companion_minimap_enable
+void nxhost_companion_minimap_enable(int on);
+#pragma weak nxhost_companion_stream_mode
+void nxhost_companion_stream_mode(int stream, int mode);
+#pragma weak nxhost_companion_objective
+int nxhost_companion_objective(uint8_t *rgba_out, int max_bytes, int32_t meta[4]);
+#pragma weak nxhost_companion_lhud
+int nxhost_companion_lhud(uint8_t *rgba_out, int max_bytes, int32_t meta[4]);
+#pragma weak nxhost_companion_ui_tex
+int nxhost_companion_ui_tex(uint8_t *rgba_out, int max_bytes, int32_t meta[4], int request);
+
+JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_companionState(JNIEnv *env, jclass cls, jlongArray out) {
+    (void)cls;
+    if (!out || !nxhost_companion_state || (*env)->GetArrayLength(env, out) < 8) return JNI_FALSE;
+    int64_t words[8] = {0};
+    int ok = nxhost_companion_state(words);
+    jlong tmp[8];
+    for (int i = 0; i < 8; i++) tmp[i] = (jlong)words[i];
+    (*env)->SetLongArrayRegion(env, out, 0, 8, tmp);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_companionSetPage(JNIEnv *env, jclass cls, jint page) {
+    (void)env; (void)cls;
+    if (nxhost_companion_set_page) nxhost_companion_set_page((int)page);
+}
+
+JNIEXPORT jstring JNICALL Java_dev_nxnative_android_Native_companionDetail(JNIEnv *env, jclass cls, jintArray ints, jfloatArray flts) {
+    (void)cls;
+    if (!ints || !flts || !nxhost_companion_detail) return NULL;
+    if ((*env)->GetArrayLength(env, ints) < 32 || (*env)->GetArrayLength(env, flts) < 416) return NULL;
+    jint ibuf[32] = {0};
+    jfloat fbuf[416] = {0};
+    char txt[512] = "";
+    if (!nxhost_companion_detail((int32_t *)ibuf, 32, (float *)fbuf, 416, txt, sizeof txt)) return NULL;
+    (*env)->SetIntArrayRegion(env, ints, 0, 32, ibuf);
+    (*env)->SetFloatArrayRegion(env, flts, 0, 416, fbuf);
+    return (*env)->NewStringUTF(env, txt);
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_companionFire(JNIEnv *env, jclass cls, jint actionId) {
+    (void)env; (void)cls;
+    return (nxhost_companion_fire && nxhost_companion_fire((int)actionId)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_companionAbortSeq(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    if (nxhost_companion_abort_seq) nxhost_companion_abort_seq();
+}
+
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_companionPin(JNIEnv *env, jclass cls, jint op, jint slot, jstring label) {
+    (void)cls;
+    if (!nxhost_companion_pin) return -1;
+    char *s = label ? jstr(env, label) : NULL;
+    int r = nxhost_companion_pin((int)op, (int)slot, s);
+    free(s);
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_companionMinimap(
+        JNIEnv *env, jclass cls, jbyteArray rgba, jintArray meta) {
+    (void)cls;
+    if (!rgba || !meta || !nxhost_companion_minimap) return 0;
+    if ((*env)->GetArrayLength(env, meta) < 5) return 0;
+    jint jm[5] = {0};
+    (*env)->GetIntArrayRegion(env, meta, 0, 5, jm);
+    int32_t m[5] = {(int32_t)jm[0], (int32_t)jm[1], (int32_t)jm[2], (int32_t)jm[3], (int32_t)jm[4]};
+    jsize cap = (*env)->GetArrayLength(env, rgba);
+    jbyte *buf = cap > 0 ? (*env)->GetByteArrayElements(env, rgba, NULL) : NULL;
+    int updated = buf ? nxhost_companion_minimap((uint8_t *)buf, (int)cap, m) : 0;
+    if (buf) (*env)->ReleaseByteArrayElements(env, rgba, buf, updated ? 0 : JNI_ABORT);
+    for (int i = 0; i < 5; i++) jm[i] = (jint)m[i];
+    (*env)->SetIntArrayRegion(env, meta, 0, 5, jm);
+    return updated ? 1 : 0;
+}
+
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_companionMinimapCycle(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    return nxhost_companion_minimap_cycle ? (jint)nxhost_companion_minimap_cycle() : 0;
+}
+
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_companionStreamMode(JNIEnv *env, jclass cls, jint stream, jint mode) {
+    (void)env; (void)cls;
+    if (nxhost_companion_stream_mode) nxhost_companion_stream_mode((int)stream, (int)mode);
+}
+
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_companionMinimapEnable(JNIEnv *env, jclass cls, jboolean on) {
+    (void)env; (void)cls;
+    if (nxhost_companion_minimap_enable) nxhost_companion_minimap_enable(on ? 1 : 0);
+}
+
+static jint companion_read_buf(
+        JNIEnv *env, jbyteArray rgba, jintArray meta, int nmeta,
+        int (*fn4)(uint8_t *, int, int32_t *),
+        int (*fn_req)(uint8_t *, int, int32_t *, int), int req) {
+    if (!rgba || !meta || (*env)->GetArrayLength(env, meta) < nmeta || nmeta > 8) return 0;
+    jint jm[8] = {0}; int32_t m[8] = {0};
+    (*env)->GetIntArrayRegion(env, meta, 0, nmeta, jm);
+    for (int i = 0; i < nmeta; i++) m[i] = (int32_t)jm[i];
+    jsize cap = (*env)->GetArrayLength(env, rgba);
+    jbyte *buf = cap > 0 ? (*env)->GetByteArrayElements(env, rgba, NULL) : NULL;
+    int updated = 0;
+    if (buf) updated = fn_req ? fn_req((uint8_t *)buf, (int)cap, m, req) : (fn4 ? fn4((uint8_t *)buf, (int)cap, m) : 0);
+    if (buf) (*env)->ReleaseByteArrayElements(env, rgba, buf, updated ? 0 : JNI_ABORT);
+    for (int i = 0; i < nmeta; i++) jm[i] = (jint)m[i];
+    (*env)->SetIntArrayRegion(env, meta, 0, nmeta, jm);
+    return updated ? 1 : 0;
+}
+
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_companionPickup(
+        JNIEnv *env, jclass cls, jbyteArray rgba, jintArray meta) {
+    (void)cls;
+    return nxhost_companion_pickup ? companion_read_buf(env, rgba, meta, 4, nxhost_companion_pickup, NULL, 0) : 0;
+}
+
+static int companion_fly_k;
+static int companion_fly_read(uint8_t *rgba, int cap, int32_t *meta) {
+    return nxhost_companion_fly(companion_fly_k, rgba, cap, meta);
+}
+
+/* Flight HUD and dialogue streams; called from the companion poll thread only. */
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_companionFly(
+        JNIEnv *env, jclass cls, jint k, jbyteArray rgba, jintArray meta) {
+    (void)cls;
+    if (!nxhost_companion_fly || k < 0 || k > 4) return 0;
+    companion_fly_k = (int)k;
+    return companion_read_buf(env, rgba, meta, 4, companion_fly_read, NULL, 0);
+}
+
+/* Left-HUD atlas parts: out[0] seq, out[1] n, then n x {family, sx, sy, w, h, atlas y}. Returns n. */
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_companionLeftHudParts(
+        JNIEnv *env, jclass cls, jintArray out) {
+    (void)cls;
+    if (!nxhost_companion_lhud_parts || !out) return 0;
+    jsize cap = (*env)->GetArrayLength(env, out);
+    if (cap < 2 + 6 * 5 || cap > 64) return 0;
+    int32_t buf[64] = {0};
+    int n = nxhost_companion_lhud_parts(buf, (int)cap);
+    jint jb[64];
+    for (jsize i = 0; i < cap; i++) jb[i] = (jint)buf[i];
+    (*env)->SetIntArrayRegion(env, out, 0, cap, jb);
+    return n;
+}
+
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_companionCurrency(
+        JNIEnv *env, jclass cls, jbyteArray rgba, jintArray meta) {
+    (void)cls;
+    return nxhost_companion_currency ? companion_read_buf(env, rgba, meta, 4, nxhost_companion_currency, NULL, 0) : 0;
+}
+
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_companionMapAlert(
+        JNIEnv *env, jclass cls, jbyteArray rgba, jintArray meta) {
+    (void)cls;
+    return nxhost_companion_map_alert ? companion_read_buf(env, rgba, meta, 5, nxhost_companion_map_alert, NULL, 0) : 0;
+}
+
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_companionObjective(
+        JNIEnv *env, jclass cls, jbyteArray rgba, jintArray meta) {
+    (void)cls;
+    return nxhost_companion_objective ? companion_read_buf(env, rgba, meta, 4, nxhost_companion_objective, NULL, 0) : 0;
+}
+
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_companionLeftHud(
+        JNIEnv *env, jclass cls, jbyteArray rgba, jintArray meta) {
+    (void)cls;
+    return nxhost_companion_lhud ? companion_read_buf(env, rgba, meta, 4, nxhost_companion_lhud, NULL, 0) : 0;
+}
+
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_companionUiTex(
+        JNIEnv *env, jclass cls, jbyteArray rgba, jintArray meta, jboolean request) {
+    (void)cls;
+    return nxhost_companion_ui_tex ? companion_read_buf(env, rgba, meta, 4, NULL, nxhost_companion_ui_tex, request ? 1 : 0) : 0;
+}
+
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_bifrostMode(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    const char *e = getenv("DM_BIFROST");
+    if (e && strcmp(e, "0") == 0) return 0;
+    if (e && strcmp(e, "2") == 0) return 2;
+    return 1;
+}
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_prepareSkip(JNIEnv *env, jclass cls) { (void)env; (void)cls; if (nxhost_pso_prepare_skip) nxhost_pso_prepare_skip(); }
 
 extern int nxhost_select(const char *title, int program);

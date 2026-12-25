@@ -112,7 +112,7 @@ class Reset(unittest.TestCase):
         stored = set()
         for f in ('Prefs.java', 'GameUpscaler.java', 'AppVolume.java', 'GpuDriver.java', 'GameLanguage.java', 'LinkPlay.java'):
             stored |= set(re.findall(r'gameKey\("(\w+)"', raw(f)))
-        stored -= {'overlay_', 'opt_'}   # cleared key by key (OVERLAY_KEYS, the profile's options)
+        stored -= {'overlay_', 'opt_', 'companion_stream_'}   # cleared key by key (OVERLAY_KEYS, the profile's options)
         self.assertGreater(len(stored), 40)
         self.assertEqual(stored - listed - set(self.KEPT), set(), 'a row of a game\'s page that Reset to defaults would leave changed')
         self.assertEqual(listed & set(self.KEPT), set())

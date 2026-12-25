@@ -1667,12 +1667,20 @@ static uint8_t *cmd_alloc(cmd_t *o, uint32_t size) {
 // A recording starts with its first command, as in NVN: no BEGIN record, and an empty recording takes no command memory, only its control entry. Games size command memory by
 // GetCommandMemoryUsed (nvn_obj.h draw_rec): Breath of the Wild sums one scratch recording per mesh and per shape and render pass into each model's prerecorded commands, and with an
 // 8-byte BEGIN on each of several hundred recordings a model came out a 4 KB page over its resource size table entry
+static _Atomic int g_dm_wid_active;
+static __thread uint8_t t_dm_cur_wid;
+static __thread uint32_t t_dm_cur_pane_id;
+void dm_nvn_set_pane_id(uint32_t id) { t_dm_cur_pane_id = id; }
+void dm_nvn_enable_wid(void) { atomic_store_explicit(&g_dm_wid_active, 1, memory_order_release); }
+void dm_nvn_set_wid(uint8_t w) { t_dm_cur_wid = w; }
+uint8_t dm_nvn_cur_wid(void) { return t_dm_cur_wid; }
 NVN(nvnCommandBufferBeginRecording, void, NVNcommandBuffer *c) {
     cmd_t *o = CB(c);
     if (o->recording) LOG("[RED] BeginRecording re-entered");
     o->recording = 2;   // 2: recording, no command yet (cmd_alloc sets begin)
     o->rec_id = atomic_fetch_add_explicit(&g_rec_serial, 1, memory_order_relaxed) + 1;
     o->chunk = NULL; o->ctl_list = NULL; o->ctl_q[0] = o->ctl_q[1] = 0; o->own_back = 0;
+    o->last_wid = 0xffu; o->last_pane_id = UINT32_MAX;
 }
 // The recording's last entry carries CTL_LAST; an empty recording's list is one empty piece. The handle is the list's first entry
 NVN(nvnCommandBufferEndRecording, NVNcommandHandle, NVNcommandBuffer *c) {
@@ -1733,6 +1741,7 @@ NVN(nvnCommandBufferCallCommands, void, NVNcommandBuffer *c, int n, const NVNcom
         ctl_iter it = { (const uint8_t *)(uintptr_t)h[i], 0 }; uint64_t v;
         while (ctl_next(&it, &v)) if (ctl_len(v)) { ctl_push(o, v); ctl_flush(o); }
     }
+    o->last_wid = 0xffu; o->last_pane_id = UINT32_MAX;
 }
 // CopyCommands: the called recording's records are copied into the caller's command memory, as the driver copies the GPU commands; the source may be recorded over at once
 NVN(nvnCommandBufferCopyCommands, void, NVNcommandBuffer *c, int n, const NVNcommandHandle *h) {
@@ -1750,6 +1759,7 @@ NVN(nvnCommandBufferCopyCommands, void, NVNcommandBuffer *c, int n, const NVNcom
                 }
             }
     }
+    o->last_wid = 0xffu; o->last_pane_id = UINT32_MAX;
 }
 static size_t rec_expand(const uint8_t *rec_, uint8_t *out);
 // A block of canonical records the host builds from control lists (rec_linear): grows by doubling
@@ -1884,6 +1894,15 @@ static void *rec(NVNcommandBuffer *c, uint32_t op, size_t payload) {
     return p + 8;
 }
 #define REC(c, OP, T) ((T *)rec((c), (OP), sizeof(T)))
+static inline void rec_ui_tag(NVNcommandBuffer *c) {
+    if (!atomic_load_explicit(&g_dm_wid_active, memory_order_relaxed)) return;
+    cmd_t *o = CB(c); uint8_t w = t_dm_cur_wid;
+    uint32_t pane_id = t_dm_cur_pane_id;
+    if (o->last_wid == w && o->last_pane_id == pane_id) return;
+    o->last_wid = w; o->last_pane_id = pane_id;
+    *REC(c, OP_UI_TAG, p_ui_tag) = (p_ui_tag){w, pane_id};
+}
+
 // Binding records with arrays are allocated by the actual count: prefix fields + n elements (the replay side reads only the first n). Previously they were recorded at fixed length for the maximum count (bind vertex buffers 272 bytes, bind textures / samplers 280 bytes,
 // while there are usually only 1–2 in practice), and the empty tail took 40–50% of the command bytes per frame; the advanced stats page of the level 88 sorceress recorded 12.5 MB per frame, using up the game's own command memory pool (about 105 segments x 128 KB per frame)
 #define RECN(c, OP, T, ARR, N) ((T *)rec((c), (OP), offsetof(T, ARR) + sizeof(((T *)0)->ARR[0]) * (size_t)(N)))
@@ -1905,8 +1924,114 @@ static uint8_t *crec(NVNcommandBuffer *c, uint32_t opc, uint32_t args, size_t pa
 static void put32(uint8_t **q, uint32_t v) { memcpy(*q, &v, 4); *q += 4; }
 static void put64(uint8_t **q, uint64_t v) { memcpy(*q, &v, 8); *q += 8; }
 // Draws carry the indirect / multi-draw fields (ind onwards) only when they use them: a plain indexed draw record is 0x28 bytes instead of 0x40 (nvn_obj.h draw_rec)
+// DM_NVN_DRAW_BT=<n> (diagnostic, live): the next n recorded draws log their count and the return addresses above the NVN call
+// (host frames first, then the game's), to find which game routine issues a given widget's draws.
+static __thread uint64_t t_dbt_ubo[4];   // this thread's last vertex-stage uniform blocks 0-3
+
+// KTGL's display-list interpreter, when it is on this thread's stack: kc = context, chunk begin, chunk end, cursor; ra = the
+// return addresses passed on the way (up to max), returns how many. The interpreter's loop is `blr x8` to the opcode's handler
+// then `ldp x8, x9, [x29, #-0x10]` (its cursor): the frame record that returns there is the handler's, and its saved frame
+// pointer is the interpreter's x29 (frame: sp = x29 - 0x50; the queue entry is copied at sp+0x20: context, begin, end).
+static int ktgl_chunk(uint64_t fp, uint64_t kc[4], uint64_t *ra, int max) {
+    int n = 0;
+    kc[0] = kc[1] = kc[2] = kc[3] = 0;
+    for (int i = 0; i < 20 && fp && !(fp & 7); i++) {
+        uint64_t w[2];
+        if (plat_mem_read(fp, w, sizeof w)) break;
+        if (ra && n < max) ra[n++] = w[1];
+        uint32_t ins[2] = {0, 0};
+        uint64_t r = w[1] & UINT64_C(0x7fffffffff);   // the game signs its return addresses: the signature sits above the 39 address bits
+        if ((r & 3u) == 0u && !plat_mem_read(r - 4u, ins, sizeof ins) && ins[0] == 0xd63f0100u && ins[1] == 0xa97f27a8u) {
+            uint64_t q[3] = {0, 0, 0}, cur = 0;
+            if (!plat_mem_read(w[0] - 0x30u, q, sizeof q) && !plat_mem_read(w[0] - 0x10u, &cur, sizeof cur)) { kc[0] = q[0]; kc[1] = q[1]; kc[2] = q[2]; kc[3] = cur; }
+            if (!ra) break;
+        }
+        if (w[0] <= fp) break;
+        fp = w[0];
+    }
+    return n;
+}
+
+// The widget tag of a draw, from the game's record side to the replay (vka_minimap.h): which display-list chunk the draw came
+// from and where in it. Keyed by the draw's vertex uniform blocks, which the game allocates one per draw per frame.
+// DM_KTGL_TAG=1 (live) turns the record side on; off, the table stays empty and lookups miss.
+enum { KT_N = 16384 };
+static struct { _Atomic uint64_t key; uint64_t chunk; uint32_t off, len; } g_kt[KT_N];
+static void ktgl_tag_put(uint64_t ubo, const uint64_t kc[4]) {
+    if (!ubo || !kc[1]) return;
+    size_t i = (size_t)(ubo >> 9) & (KT_N - 1);
+    atomic_store_explicit(&g_kt[i].key, 0u, memory_order_release);
+    g_kt[i].chunk = kc[1]; g_kt[i].off = (uint32_t)(kc[3] - kc[1]); g_kt[i].len = (uint32_t)(kc[2] - kc[1]);
+    atomic_store_explicit(&g_kt[i].key, ubo, memory_order_release);
+}
+int dm_ktgl_tag_get(uint64_t ubo, uint64_t *chunk, uint32_t *off, uint32_t *len) {
+    size_t i = (size_t)(ubo >> 9) & (KT_N - 1);
+    if (!ubo || atomic_load_explicit(&g_kt[i].key, memory_order_acquire) != ubo) return 0;
+    *chunk = g_kt[i].chunk; *off = g_kt[i].off; *len = g_kt[i].len;
+    return atomic_load_explicit(&g_kt[i].key, memory_order_acquire) == ubo;
+}
+
+// DM_KTGL_DUMP=<n> (diagnostic, live): the next n display-list chunks a draw is seen in are written whole to ktgl_dump.bin
+// beside the control file, each followed by its draws: 'C' u64 chunk, u32 len, bytes; 'D' u64 chunk, u32 cursor offset,
+// i32 count, u64 uniform block 0. The command bytes are the game's own record of what it drew, widget by widget.
+static void ktgl_dump(const uint64_t kc[4], int cnt) {
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    static FILE *f; static int left; static uint64_t last; static char seen[16]; static uint8_t buf[65536];
+    const char *e = getenv("DM_KTGL_DUMP");
+    if (!e || !*e || !kc[1]) return;
+    pthread_mutex_lock(&mu);
+    if (strncmp(e, seen, sizeof seen - 1)) {
+        snprintf(seen, sizeof seen, "%s", e); left = atoi(e); last = 0;
+        const char *ctl = getenv("DM_CTL");
+        char path[512]; const char *sl = ctl ? strrchr(ctl, '/') : NULL;
+        if (f) { fclose(f); f = NULL; }
+        if (sl && (size_t)(sl - ctl) < sizeof path - 20) { snprintf(path, sizeof path, "%.*s/ktgl_dump.bin", (int)(sl - ctl), ctl); f = fopen(path, "wb"); }
+    }
+    if (f && (left > 0 || kc[1] == last)) {
+        if (kc[1] != last) {
+            uint64_t len = kc[2] - kc[1];
+            uint32_t n = (uint32_t)(len < sizeof buf ? len : sizeof buf);
+            if (n && !plat_mem_read(kc[1], buf, n)) { fputc('C', f); fwrite(&kc[1], 8, 1, f); fwrite(&n, 4, 1, f); fwrite(buf, 1, n, f); }
+            last = kc[1]; left--;
+        }
+        uint32_t off = (uint32_t)(kc[3] - kc[1]); int32_t c = cnt;
+        fputc('D', f); fwrite(&kc[1], 8, 1, f); fwrite(&off, 4, 1, f); fwrite(&c, 4, 1, f); fwrite(&t_dbt_ubo[0], 8, 1, f);
+        if (left <= 0) fflush(f);
+    }
+    pthread_mutex_unlock(&mu);
+}
+
+// DM_NVN_DRAW_BT=<n> (diagnostic, live): the next n recorded draws log their count, uniform blocks, display-list chunk and the
+// return addresses above the NVN call. DM_KTGL_TAG=1: every draw's chunk is tagged for the replay.
+static void rec_draw_bt(int cnt) {
+    static uint32_t tick; static int left, tag, dump; static char last[16];
+    if ((tick++ & 255u) == 0u) {
+        const char *e = getenv("DM_NVN_DRAW_BT");
+        if (!e || !*e) last[0] = 0;
+        else if (strncmp(e, last, sizeof last - 1)) { snprintf(last, sizeof last, "%s", e); left = atoi(e); }
+        const char *t = getenv("DM_KTGL_TAG");
+        const char *trace = t && *t == '1' ? getenv("DM_VK_MM_TRACE") : NULL;
+        tag = trace && atoi(trace) > 0;
+        const char *du = getenv("DM_KTGL_DUMP");
+        dump = du && *du;
+    }
+    if (left <= 0 && !tag && !dump) return;
+    uint64_t kc[4], ra[14];
+    int n = ktgl_chunk((uint64_t)__builtin_frame_address(0), kc, left > 0 ? ra : NULL, 14);
+    if (tag) for (int i = 0; i < 4; i++) ktgl_tag_put(t_dbt_ubo[i], kc);
+    if (dump) ktgl_dump(kc, cnt);
+    if (left <= 0) return;
+    left--;
+    char b[14 * 18 + 4]; size_t o = 0; b[0] = 0;
+    for (int i = 0; i < n && o < sizeof b; i++) o += (size_t)snprintf(b + o, sizeof b - o, " %llx", (unsigned long long)ra[i]);
+    LOG("[nvn] dbt cnt %d ubo %llx %llx %llx %llx chunk %llx len %llx off %llx ctx %llx:%s", cnt,
+        (unsigned long long)t_dbt_ubo[0], (unsigned long long)t_dbt_ubo[1], (unsigned long long)t_dbt_ubo[2], (unsigned long long)t_dbt_ubo[3],
+        (unsigned long long)kc[1], (unsigned long long)(kc[2] - kc[1]), (unsigned long long)(kc[3] - kc[1]), (unsigned long long)kc[0], b);
+}
 // (NVN_PRIM_MESH, 0x100, never takes a compact form)
 static void rec_draw(NVNcommandBuffer *c, p_draw d) {
+    rec_ui_tag(c);
+    rec_draw_bt(d.count);
     shp_bind(SHK_IND, d.ind, 16); shp_bind(SHK_IND, d.mdi_cnt, 4);
     if (g_rec_compact && !d.mdi_cnt && (uint32_t)d.prim < 0x100) {
         uint8_t *q;
@@ -1917,6 +2042,8 @@ static void rec_draw(NVNcommandBuffer *c, p_draw d) {
     size_t n = d.ind || d.mdi_cnt ? sizeof d : offsetof(p_draw, ind); memcpy(rec(c, OP_DRAW, n), &d, n);
 }
 static void rec_draw_idx(NVNcommandBuffer *c, p_draw_idx d) {
+    rec_ui_tag(c);
+    rec_draw_bt(d.count);
     shp_bind(SHK_IBUF, d.ibuf, d.ind || d.count <= 0 ? 0 : (uint64_t)d.count << (d.itype == 0 ? 0 : d.itype == 1 ? 1 : 2)); shp_bind(SHK_IND, d.ind, 20); shp_bind(SHK_IND, d.mdi_cnt, 4);
     if (g_rec_compact && !d.mdi_cnt && (uint32_t)d.prim < 0x100 && (uint32_t)d.itype < 0x100) {
         uint32_t a = (uint32_t)d.prim | (uint32_t)d.itype << 8; uint8_t *q;
@@ -2115,6 +2242,7 @@ static int rec_ubo(NVNcommandBuffer *c, int st, int first, int n, const NVNbuffe
     return 1;
 }
 NVN(nvnCommandBufferBindUniformBuffer, void, NVNcommandBuffer *c, NVNshaderStage st, int i, NVNbufferAddress a, size_t n) {
+    if (st == NVN_SHADER_STAGE_VERTEX && (unsigned)i < 4u) t_dbt_ubo[i] = (uint64_t)a;
     shp_bind(SHK_UBO, a, n);
     NVNbufferRange r = {a, n}; if (rec_ubo(c, st, i, 1, &r)) return;
     if ((unsigned)st < 6 && (unsigned)i < 16 && n <= UINT32_MAX) {
@@ -2309,6 +2437,7 @@ NVN(nvnCommandBufferCopyTextureToTexture, void, NVNcommandBuffer *c, const NVNte
 // A textured rectangle into the bound colour targets, replayed as draw_tex (nvn_mtl.m). The handle's IDs are moved to the pools this command buffer bound, as bind_handles does:
 // Streets of Rage 4 draws its movie frames into its scene target this way, from a second texture pool. Only the handle's lower 32 bits reach the GPU (bind_handles)
 NVN(nvnCommandBufferDrawTexture, void, NVNcommandBuffer *c, NVNtextureHandle h, const NVNdrawTextureRegion *d, const NVNdrawTextureRegion *s) {
+    rec_ui_tag(c);
     uint64_t tid = (uint32_t)h & 0xfffff, sid = (uint32_t)h >> 20;
     if (tid) tid += (uint64_t)CB(c)->tex_base;
     if (sid) sid += (uint64_t)CB(c)->samp_base;
@@ -2648,7 +2777,7 @@ __attribute__((weak)) void dm_thread_cpu(char *out, size_t n, double secs) { (vo
 void mtl_res_stats(char *out, size_t n);
 void mtl_barrier_stats(uint64_t *skip, uint64_t *full);
 extern uint32_t mtl_present_qos(void);
-static uint64_t g_frame;
+static _Atomic uint64_t g_frame;  // Also sampled by KTGL producer and replay threads.
 static _Atomic uint64_t g_acq_wait_ns, g_pq_wait_ns;   // Accumulated acquire pacing wait / wait for the present queue to return the texture, recorded per frame at present (there can be several acquires within one frame)
 static uint64_t g_fs_start, g_fs_wait;   // frame step (fstep_tick): when the first acquire wait after a present finished (the frame's start, 0 = none yet), and its pacing wait (under g_acq.mu)
 static uint64_t g_fs_settle_at;   // g_fs_settle_seq at the frame's start: a resume between the acquire and the present belongs to the next frame's span, not this one's
@@ -3972,6 +4101,7 @@ NVN(nvnCommandBufferEndTransformFeedback, void, NVNcommandBuffer *c, NVNbufferAd
 NVN(nvnCommandBufferPauseTransformFeedback, void, NVNcommandBuffer *c, NVNbufferAddress a) { shp_bind(SHK_XFB, a, 0); *REC(c, OP_TF_STATE, p_tf_state) = (p_tf_state){2, 0, a}; }
 NVN(nvnCommandBufferResumeTransformFeedback, void, NVNcommandBuffer *c, NVNbufferAddress a) { shp_bind(SHK_XFB, a, 0); *REC(c, OP_TF_STATE, p_tf_state) = (p_tf_state){3, 0, a}; }
 NVN(nvnCommandBufferDrawTransformFeedback, void, NVNcommandBuffer *c, NVNdrawPrimitive m, NVNbufferAddress a) {
+    rec_ui_tag(c);
     shp_bind(SHK_XFB, a, 0);
     *REC(c, OP_DRAW, p_draw) = (p_draw){.prim=m,.instances=1,.xfb=1,.ind=a+16};   // marked: only this draw is drawn by a capture's byte count (vka_tf.c)
 }

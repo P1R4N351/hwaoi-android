@@ -95,6 +95,12 @@ final class Prefs {
     /** The bananas popped on the launcher's background (BananaBackgroundView), all time; shown in Settings › About */
     static long bananasPopped(Context c) { return of(c).getLong("bananas_popped", 0); }
     static long addBananaPopped(Context c) { long n = bananasPopped(c) + 1; of(c).edit().putLong("bananas_popped", n).commit(); return n; }
+    static boolean overlayOnSecondScreen(Context c) { return of(c).getBoolean("overlay_second_screen", true); }
+    static void overlayOnSecondScreen(Context c, boolean on) { of(c).edit().putBoolean("overlay_second_screen", on).commit(); }
+
+    static boolean bifrostScreenSync(Context c) { return of(c).getBoolean("bifrost_screen_sync", true); }
+    static void bifrostScreenSync(Context c, boolean on) { of(c).edit().putBoolean("bifrost_screen_sync", on).commit(); }
+
     /** The in-game clean picture: stats, log, build tag, on-screen controls and the panel arrow hidden together. One saved flag, so hiding survives a
      *  restart as a whole; the overlay and log settings themselves are not changed, and showing everything returns to them. */
     static boolean clean(Context c) { return of(c).getBoolean("clean", false); }
@@ -343,7 +349,7 @@ final class Prefs {
      *  environment's lines stay). A new row's key belongs here: test_android_settings_slim.py holds this list to the keys the app stores per game */
     static final String[] GAME_SETTINGS = {"window", "console_mode", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "gpu_report", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale",
             "stretch", "picture_size", "motion_pct", "layer_label", "overlay", "lsfg", "lsfg_mult", "lsfg_target", "lsfg_flow", "lsfg_quality", "lsfg_engine", "custom_card",
-            "app_volume", "lang", "rumble", "xbox_buttons", "panel_pad", "rotation_auto", "pin_threads", "vk_fp16", "vk_classic_rp", "vk_instance", "vk_pso_async", "vk_skip_layers"};
+            "app_volume", "lang", "rumble", "xbox_buttons", "panel_pad", "rotation_auto", "pin_threads", "vk_fp16", "vk_classic_rp", "vk_instance", "vk_pso_async", "vk_skip_layers", "bifrost", "companion_drawer"};
     /** Stored facts and settings Home does not show, beside GAME_SETTINGS: what a run noted, and what is set in Settings for the running game */
     private static final java.util.Set<String> NOT_ON_HOME = new java.util.HashSet<>(java.util.Arrays.asList(GAME_SETTINGS));
     static { java.util.Collections.addAll(NOT_ON_HOME, "own_rate", "vk_facts", "bananas_popped"); }
@@ -358,6 +364,7 @@ final class Prefs {
     static void resetGame(Context c, String titleId) {
         SharedPreferences.Editor e = of(c).edit();
         for (String k : GAME_SETTINGS) e.remove(gameKey(k, titleId));
+        for (int s = 0; s < 16; s++) e.remove(gameKey("companion_stream_" + s, titleId));
         e.remove(gameKey("lp_mode", titleId));   // Turn Link Play off, retaining the saved host and room for next time.
         e.remove(gameKey("layer_build", titleId));   // not in the list: Play's state on Home follows it
         for (String k : OVERLAY_KEYS) e.remove(gameKey("overlay_" + k, titleId));
@@ -754,6 +761,15 @@ final class Prefs {
     /** Game settings › Fast FP16 shader math (TU_DEBUG=fp16, FD_MESA_DEBUG=fp16: Mesa reads them, the host reads no DM_ switch): native 16-bit half-precision ALU instructions on Turnip. Off by default */
     static boolean fp16(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_fp16", titleId), false); }
     static void fp16(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_fp16", titleId), on).commit(); }
+    /** Game settings › Stick LEDs (Bifrost) on AYN Thor (DM_BIFROST=0 when off; on by default) */
+    static boolean bifrost(Context c, String titleId) { return of(c).getBoolean(gameKey("bifrost", titleId), true); }
+    static void bifrost(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("bifrost", titleId), on).commit(); }
+    /** Opt-in companion drawer on the game display. */
+    static boolean companionDrawer(Context c, String titleId) { return of(c).getBoolean(gameKey("companion_drawer", titleId), false); }
+    static void companionDrawer(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("companion_drawer", titleId), on).commit(); }
+    /** Second screen › where a module is shown (stream 0 minimap, 1 objective bar, 2 HUD column): 0 second screen, 1 first screen, 2 hidden */
+    static int companionStreamMode(Context c, String titleId, int stream) { return of(c).getInt(gameKey("companion_stream_" + stream, titleId), 0); }
+    static void companionStreamMode(Context c, String titleId, int stream, int mode) { of(c).edit().putInt(gameKey("companion_stream_" + stream, titleId), mode).commit(); }
 
     /**
      * The game's own environment lines (KEY=VALUE, one a line; its Game settings), given to the host after the launcher's settings and env.txt, so they win for

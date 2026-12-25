@@ -14,6 +14,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x402000" android:required="false" />
+    <uses-permission android:name="com.moonbench.bifrost.permission.CONTROL_LEDS" />
+    <!-- Bifrost stick-LED companion broadcast package visibility (Android 11+) -->
+    <queries>
+        <package android:name="com.moonbench.bifrost" />
+    </queries>
     <!-- allowNativeHeapPointerTagging off: the host hands malloc'd blocks to guest code, which must see untagged pointers (also turned off in nxhost_main) -->
     <!-- hasFragileUserData: the app's storage holds the saves and the packs (AppStorage); uninstalling asks whether to keep it -->
     <!-- NxApp: every process opens a .nup picked in place (PickedNup) -->

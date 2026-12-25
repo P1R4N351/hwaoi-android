@@ -1661,4 +1661,11 @@
     <string name="home_pipeline_empty">아직 기록이 없습니다. 파이프라인 학습을 켜고 게임을 플레이한 후 다시 시도하세요.</string>
     <string name="home_pipeline_error">파이프라인 내보내기 실패</string>
     <string name="home_pipeline_saved">목록을 저장했습니다.</string>
+    <string name="game_stick_leds_bifrost">스틱 LED (Bifrost)</string>
+    <string name="game_stick_leds_bifrost_on">AYN Thor에서 하트, 일시정지 화면 및 오카리나 상태 표시 (시작 시 적용)</string>
+    <string name="game_stick_leds_bifrost_off">AYN Thor 스틱 LED를 Bifrost 자체 제어로 유지</string>
+    <string name="game_companion_hud">보조 화면</string>
+    <string name="game_companion_drawer">메인 화면에 표시</string>
+    <string name="game_overlay_second_screen">개발자 HUD를 보조 화면으로 이동</string>
+    <string name="game_bifrost_brightness">스틱 LED를 화면 밝기에 동기화</string>
 </resources>

@@ -93,6 +93,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | `build` → `engine` | Unity's constant-buffer table locked on the shared device | race | blocked: the stubs have no function-matched form yet, and no other Unity 2018.4 main on the drive shares these functions (Ori and the Blind Forest 1.0.2: no fingerprint match) | checked: probes of both threads inserting the same key and of the table API's callers by thread; Blind Forest main compared with nso_fnmap | 1 | [Ori and the Will of the Wisps](../../dm/games/01008DD013200000/README.md) | Unity 2018.4's threaded GfxDevice: the main thread registers layouts on the real device while the render thread uses the same table; any Unity 2018.4 build with this code has the race |
 | `build` → `game` | 60 fps frame step and render scale (ksys::VFR) | frame rate | blocked: frame-step stubs have no function-matched form yet | judgement | 1 | [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) | the game's own frame code; the frame-step state page is general |
 | `build` → `game` | 60 fps frame step on 1.3.0 (the same stub at its known addresses) | frame rate | blocked: 1.3.0's main is on neither drive to fingerprint (v458752 is the update on them) | judgement | 1 | [Hyrule Warriors: Age of Calamity](../../dm/games/01002B00111A2000/README.md) | the stub above, placed at 1.3.0's addresses: the matched rule would serve it once its functions are fingerprinted |
+| `build` → `game` | Age of Imprisonment KTGL UI widget tagger in main v196608 | second screen | blocked: one build on hand; disabled unless the AoI companion is active or DM_KTGL_TAG=0 | judgement | 1 | [Hyrule Warriors: Age of Imprisonment](../../dm/games/04003F40232DE000/README.md) | the tagger hooks 38 KTGL Render2 and display-list sites at fixed addresses of this build to attribute HUD draws by pane source |
 | `build` → `game` | camera aspect and 2D layer: the 3D camera follows the picture shape and the layout perspective stays in the middle 16:9 (Game settings > Aspect ratio / Screen shape) | rendering | blocked: one build on hand; the projection update, the aspect and lens setters and the matrix copy are plain code a function fingerprint could find | checked: v458752 by disassembly, 2026-11-13: every original word read from the main image; the prior art's sites (dkbwide set) match the same words; the layout uniform block seen on the phone (DM_VK_UB_PEEK). 2026-11-16: the aspect setter's next word read, x0 the view. 2026-11-17: the lens store, its five callers (45 degrees) | 1 | [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md) | sead::PerspectiveProjection and the draw info's projection copy are engine code, but the five gate sites (the scene camera updater's projection update, the aspect setter after its store, the lens setter's store, and the two layout projection setups after their copies) are fixed addresses of this build |
 | `build` → `game` | camera aspect and 2D layer: the 3D cameras and the UI follow the picture shape (Game settings > Aspect ratio) | rendering | blocked: the aspect stores and the projection getter calls could be found by function fingerprint | judgement | 1 | [Mario Kart World](../../dm/games/0400C3F00006E000/README.md) | the five sites are fixed addresses for each build of sead and nn::ui2d |
 | `build` → `game` | camera aspect and 2D layer: the gameplay camera and the layouts follow the picture shape (Game settings > Aspect ratio) | rendering | blocked: one build on hand; the setter could be found by function fingerprint (two ucvtf, ucvtf, fdiv, str s0 blocks from the layout's +0x2c and +0x34 into the camera array at +0x40 and +0x370) | judgement | 1 | [Mario Tennis Fever](../../dm/games/0400D4201C6EA000/README.md) | the display layout setter, the camera's projection builders and the layout setup are the game's own code at fixed addresses of this build; the two nn::ui2d sites are SDK code a fingerprint finds (the same as Mario Kart World 1.8.0's) |
@@ -166,6 +167,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Fire Emblem: Three Houses](#fire-emblem-three-houses) | 7 | 0 | 0 | 0 | 0 | `build` → `game` |
 | [Hades II](#hades-ii) | 0 | 0 | 1 | 0 | 0 | `game` |
 | [Hyrule Warriors: Age of Calamity](#hyrule-warriors-age-of-calamity) | 0 | 0 | 10 | 0 | 0 | `game`, `build` → `game` |
+| [Hyrule Warriors: Age of Imprisonment](#hyrule-warriors-age-of-imprisonment) | 0 | 0 | 0 | 0 | 1 | `build` → `game` |
 | [Hyrule Warriors: Definitive Edition](#hyrule-warriors-definitive-edition) | 0 | 0 | 8 | 0 | 0 | `build` |
 | [Kirby and the Forgotten Land - Nintendo Switch 2 Edition](#kirby-and-the-forgotten-land---nintendo-switch-2-edition) | 5 | 0 | 0 | 0 | 0 | `build` → `game` |
 | [Kirby's Dream Buffet](#kirbys-dream-buffet) | 0 | 0 | 1 | 0 | 0 | `game` |
@@ -502,6 +504,15 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - frame step `+0x166dab4`: KIDS frame task: fps and the frame-rate block = the cap, vsyncs per update marked; device frame rate 59.94 / vsyncs (state page target fps; 0 = the game's 30)
   - frame step `+0x166dc60`: KIDS frame task: the frame-rate object's steps × its fps × vsyncs per update / 60 (state page target fps; 0 = as the game sets them)
 - **function-matched frame step** (`main` of builds without FRAME_STEP): 60 fps frame step: the KIDS frame task, frame-rate block and event cutscene counters: a function of 0x1078 bytes, `+0x134`, `+0x2e0` in it; nnMain, a function of 0x3a40 bytes, `+0x1e60` in it; scene update, a function of 0xb88 bytes, `+0x86c`, `+0x890` in it; frame-rate block writer, a function of 0x7c bytes,  in it
+
+### Hyrule Warriors: Age of Imprisonment
+
+[Hyrule Warriors: Age of Imprisonment](../../dm/games/04003F40232DE000/README.md), `04003F40232DE000`.
+
+- **`build` → `game`**, second screen, blocked: one build on hand; disabled unless the AoI companion is active or DM_KTGL_TAG=0, judgement: Age of Imprisonment KTGL UI widget tagger in main v196608. The tagger hooks 38 KTGL Render2 and display-list sites at fixed addresses of this build to attribute HUD draws by pane source
+
+- **v196608 `main`** `659cb288…`
+  - host [hle_ktgl_ui_tag.c:45](../../dm/host/hle_ktgl_ui_tag.c#L45): build check
 
 ### Hyrule Warriors: Definitive Edition
 

@@ -13,6 +13,25 @@ A Switch 2 game: update v196608, SDK 20.5.15 built for the Switch 2 (`Ounce`). K
 
 The rewritten modules take 62.5 MB, so the default `mem_used` (64 MB) covers them. The rewriter needs no cut for this build.
 
+## Android companion HUD
+
+On a dual-screen Android handheld, enable **Settings → Advanced → Game holds the other
+screen** to show the AoI companion HUD on that display. The companion presents the
+minimap and its temporary callouts, the ongoing objective and escort card, player meters,
+persistent battle controls, pickup notifications and battle currency. Battle dialogue,
+world-space markers, flight weapons and menus stay with the game. Open the companion
+status tab to choose where each HUD module appears.
+
+On a single screen, the full game HUD stays visible while the companion drawer is
+closed. The optional drawer can be opened in the in-game panel. The ordinary game pack
+is required. The app looks for optional companion artwork only when a companion view
+opens. Closing the last view disables HUD capture and puts the HUD back on the game
+display.
+
+Pane-source routing is available for update v196608. The hook installer checks the
+build ID and the hook sites before activating. The battle guide and map capture tests
+run with `python3 -m unittest dm/tools/tests/test_android_warriors_companion.py`.
+
 ## Files
 
 - One [NUP container](../../../docs/development.md#the-packing-script-in-detail) of 47 GB: the base game and update v196608, whose RomFS (46 GB, 2,174 files) is whole; `pack_nup.py` packs it without the base's. It carries no NACP or icon; its name record says "HWAoI", so the app takes the profile's name.
@@ -73,3 +92,39 @@ Verified on a 16 GB AYN Thor (`QCS8550` / `Adreno (TM) 740`, Android 13 SDK `33`
 - **Controls (`DM_CTL`):** `A` menu confirmation, `LUp`/`LRight` movement, `RLeft`/`RRight` camera rotation, `Plus` pause and `B` unpause verified against `1920x1080` swapchain screenshots.
 - **Memory footprint:** Frame `20,812` (first field): `TOTAL PSS: 7,183,483 kB` (`6.85 GiB`), `TOTAL RSS: 7,298,216 kB` (`6.96 GiB`), `MemAvailable: 6,183,676 kB` (`5.90 GiB` free), `SwapFree: 3,587,172 kB`. Frame `60,900+` (post-battle steady state): `1,922 MiB` Vulkan allocations (`placed pools 1,437 MiB`, `images 421 MiB` across `361` images, `scratch 64 MiB`), `4,693–5,546 MiB` RSS / `4,570–5,431 MiB` PSS, `5,618 / 65,530` VMAs, `0` `lmkd` events, `0` crashes.
 - **Open on Android:** Chapter-end autosave write/reload, Qualcomm's own system driver, and phones with less than `16 GB` RAM have not been verified yet. In [`shader_facts.tsv`](shader_facts.tsv) (`101,860` shaders, `0` mesh/task programs), `160` compute shaders ask for more than `32,768` bytes of shared memory (up to `48,128` bytes); none of the `50` compute pipelines built through frame `60,900` hit that limit.
+
+## Moragia and flight boss HUD tagging
+
+On device running perf98, two fights stalled with no targetable head and
+health remaining. Disabling DM_KTGL_TAG during the stall did not recover it.
+Restarting the checkpoint with tagging disabled allowed the fight to finish.
+The trace identifies HUD draws only. It cannot establish the collision state
+or prove which hook caused the stall.
+
+The AoI tagger now leaves UI batches intact when a flight weapon panel
+(KTGL_WID_AIR) and PIC_btl_gauge_hp_boss_info_base appear together. It keeps
+reading pane names to detect the end. The bar sustains the bypass while the
+weapon panels hide for a smash. Twelve frames without the bar restore normal
+routing, allowing for observed gaps of up to three missing frames. This also
+affects other flight bosses with the same HUD. Ordinary flight and ground
+bosses retain tagging. The player's DM_KTGL_TAG setting still takes precedence.
+
+To verify on device, enter from the checkpoint with tagging enabled, check
+that only dialogue tags remain during the boss and full routing returns afterward, and confirm
+that Moragia can be defeated. The host test test_flight_boss_batches covers
+batching and automatic recovery.
+
+## Flight dialogue on the companion display
+
+During flight the portrait strip uses stream 3. Stream 4 holds the moving speech bubbles
+together, including their text. In the flight tutorial two speakers can
+appear alongside the portrait strip in one frame. The lower display places
+the bubbles immediately above the strip. The air pointer, weapon panels, sky controls or
+flight-specific dialogue background identify flight, allowing seven intervening frames without a
+signal. On the ground both the portrait strip and bubbles stay on the upper screen.
+
+During a flight boss only dialogue tags pass through at the game's natural
+batch boundaries. No hook requests a flush. To verify, check both the flight
+tutorial and the boss with companion routing enabled. Confirm the upper
+display retains the reticle and lock-on, the lower display has the dialogue,
+and controls return to their normal layout after the boss.

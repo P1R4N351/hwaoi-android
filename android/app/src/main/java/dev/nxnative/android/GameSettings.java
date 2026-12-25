@@ -586,6 +586,11 @@ final class GameSettings {
         CheatsUi.rows(a, g, CheatsUi.used(a, id) ? options::add : row -> rare.accept(GAME, row), again);
         ModsUi.row(a, g, ModsUi.used(a, id) ? options::add : row -> rare.accept(GAME, row), again);
         rare.accept(GAME, Covers.row(a, card, again));
+        if (BifrostBridge.supports(id))
+            options.add(new Ui.Setting(a, "💡", Tx.s(R.string.game_stick_leds_bifrost), null)
+                    .toggle(a, Prefs.bifrost(a, id), (b, on) -> Prefs.bifrost(a, id, on))
+                    .says(Tx.s(R.string.game_stick_leds_bifrost_on),
+                          Tx.s(R.string.game_stick_leds_bifrost_off)));
         if (prof != null && prof.timeOfDay)   // the one global setting (Prefs.timeOverride → DM_TIME), here for a game whose day/night cycle follows the user clock
             rare.accept(GAME, new Ui.Setting(a, "🕒", Tx.s(R.string.common_time_of_day), v -> TimeOfDay.dialog(a, again)).value(TimeOfDay.label(a)).chevron(a));
         rare.accept(GAME, own.add(new Ui.Setting(a, "⏸️", Tx.s(R.string.game_pause_on_return), v -> ownChoice(a, g, Tx.s(R.string.game_pause_on_return), null, new String[] {Tx.s(R.string.game_on), Tx.s(R.string.game_off)},

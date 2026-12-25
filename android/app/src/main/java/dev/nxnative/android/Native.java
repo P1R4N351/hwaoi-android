@@ -229,4 +229,39 @@ final class Native {
     static native String prepareStatus();
     /** Ends the boot hold: the game goes on and the rest of the pipelines are made beside it (vka_pso.c nxhost_pso_prepare_skip; nothing from a host without it) */
     static native void prepareSkip();
+    /** Companion state (companion_state.h): writes 8 words (status..ageMs) into out[]; false when off/unready */
+    static native boolean companionState(long[] out);
+    /** Sets the user-chosen companion page index (-1 when none / cleared) */
+    static native void companionSetPage(int page);
+    /** Detailed KTGL Warriors companion snapshot (ints[32], flts[416]): returns newline-delimited pin labels or null */
+    static native String companionDetail(int[] ints, float[] flts);
+    /** Fires a write-safe companion input action or combo chord (ktgl_companion.h action ID) */
+    static native boolean companionFire(int actionId);
+    /** Immediately aborts any running companion input chord */
+    static native void companionAbortSeq();
+    /** Session tactical pins: op 0=add at current pose, 1=remove slot, 2=clear all */
+    static native int companionPin(int op, int slot, String label);
+    /** Bifrost stick-LED bridge mode (DM_BIFROST): 0 off, 1 Pip-Boy feed (default), 2 classic public effects */
+    static native int bifrostMode();
+    /** Reads native Vulkan minimap RT into RGBA buffer; meta = {w, h, seq, candCount, candIdx}. Returns 1 if updated. */
+    static native int companionMinimap(byte[] rgba, int[] meta);
+    /** Cycles active Vulkan minimap candidate index. */
+    static native int companionMinimapCycle();
+    /** Enables or disables native Vulkan minimap capture. */
+    static native void companionMinimapEnable(boolean on);
+    /** Where a captured module is shown: stream 0 minimap, 1 objective bar, 2 HUD column; mode 0 second screen, 1 first screen, 2 neither. */
+    static native void companionStreamMode(int stream, int mode);
+    /** Reads native Vulkan objective indicator into RGBA buffer; meta = {w, h, seq, active}. Returns 1 if updated. */
+    static native int companionCurrency(byte[] rgba, int[] meta);
+    static native int companionPickup(byte[] rgba, int[] meta);
+    /** Flight HUD stream k (0 weapons, 1 gear levels, 2 key guide, 3 dialogue); meta = {w, h, seq, active}. */
+    static native int companionFly(int k, byte[] rgba, int[] meta);
+    static native int companionMapAlert(byte[] rgba, int[] meta);
+    static native int companionObjective(byte[] rgba, int[] meta);
+    /** Reads native Vulkan left-column gameplay HUD into RGBA buffer; meta = {w, h, seq, active}. Returns 1 if updated. */
+    static native int companionLeftHud(byte[] rgba, int[] meta);
+    /** Left-HUD atlas parts of the last read: out[0] seq, out[1] n, then n x {family, sx, sy, w, h, atlasY}. */
+    static native int companionLeftHudParts(int[] out);
+    /** Harvests one UI/Purah Pad texture asynchronously from Vulkan; meta = {w, h, seq, state}. Returns 1 if ready. */
+    static native int companionUiTex(byte[] rgba, int[] meta, boolean request);
 }

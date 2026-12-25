@@ -1592,6 +1592,7 @@ static uint8_t *module_mmap(const char *name, size_t len, int nro) {   // the ne
     return p;
 }
 
+__attribute__((weak)) int ktgl_ui_tag_install(module_t *m);
 // Seal the code area immediately after copying into anonymous pages (16 KB pages): [0, text_end) and the patch area are read-only+execute, and from then on any write to the code area crashes on the spot;
 // what lies between (ro and data on the same page can only go together) is writable
 static void map_image(module_t *m, const char *dir) {
@@ -1625,9 +1626,11 @@ static void map_image(module_t *m, const char *dir) {
 #if PLAT_ANDROID
         dm_bcat_prepare_local_gifts(m);
 #endif
+        int ktgl_ok = (ktgl_ui_tag_install && !strcmp(m->name, "main")) ? ktgl_ui_tag_install(m) : 0;
         if (bl && mprotect(m->base + m->back_off, bl, PROT_READ | PROT_EXEC)) die("%s mprotect back patch", m->name);
         uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;
         if (mprotect(m->base, rx, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);
+        if (ktgl_ok > 0) plat_icache_invalidate(m->base, rx);
         if (mprotect(a, m->patch_len, PROT_READ | PROT_EXEC)) die("%s mprotect patch", m->name);
         if (pre > m->patch_len && mprotect(a + m->patch_len, pre - m->patch_len, PROT_NONE)) die("%s mprotect gap", m->name);
         return;
@@ -1639,8 +1642,10 @@ static void map_image(module_t *m, const char *dir) {
 #if PLAT_ANDROID
     dm_bcat_prepare_local_gifts(m);
 #endif
+    int ktgl_ok = (ktgl_ui_tag_install && !strcmp(m->name, "main")) ? ktgl_ui_tag_install(m) : 0;
     uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;
     if (mprotect(m->base, rx, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);
+    if (ktgl_ok > 0) plat_icache_invalidate(m->base, rx);
     uint64_t po = m->patch_off & ~0x3FFFull;
     if (mprotect(m->base + po, m->size - po, PROT_READ | PROT_EXEC)) die("%s mprotect patch", m->name);
 }

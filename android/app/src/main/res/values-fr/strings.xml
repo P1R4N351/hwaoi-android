@@ -1683,4 +1683,11 @@
     <string name="home_pipeline_empty">Aucune donnée. Jouez avec l’apprentissage des pipelines activé, puis réessayez.</string>
     <string name="home_pipeline_error">Échec de l’exportation des pipelines.</string>
     <string name="home_pipeline_saved">Liste enregistrée.</string>
+    <string name="game_stick_leds_bifrost">LED des sticks (Bifrost)</string>
+    <string name="game_stick_leds_bifrost_on">Suivre les cœurs, le menu pause et l\'Ocarina sur AYN Thor (au lancement)</string>
+    <string name="game_stick_leds_bifrost_off">Laisser Bifrost gérer les LED des sticks sur AYN Thor</string>
+    <string name="game_companion_hud">Second écran</string>
+    <string name="game_companion_drawer">Afficher sur l’écran principal</string>
+    <string name="game_overlay_second_screen">Déplacer le HUD dev sur le second écran</string>
+    <string name="game_bifrost_brightness">Synchroniser les LEDs avec la luminosité</string>
 </resources>
