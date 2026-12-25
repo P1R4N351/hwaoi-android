@@ -713,6 +713,8 @@ enum { VKA_NSLOT = VKSS_MAX };
 // The render pass the draws of a submission go into: opened at a draw, closed by anything that is not a draw or state (vka_rp_end), and by a new SET_RT
 void vka_draw_sub_begin(VkCommandBuffer cb, unsigned slot);    // the slot's per-draw descriptor sets are free again (its last fence is done)
 VkDescriptorSet vka_draw_set_alloc(VkDescriptorSetLayout layout);   // valid until this submission slot is reset
+int vka_push_draw_for(uint32_t ndesc);   // 1 when a submission-buffer set-0 layout of ndesc bindings pushes (DM_VK_PUSH_DRAW, default !V.qcom_old)
+int vka_sub_bind_set0(VkCommandBuffer cb, VkPipelineBindPoint bp, VkPipelineLayout pl, VkDescriptorSetLayout dsl, int push, uint32_t n, VkWriteDescriptorSet *w);
 void vka_draw_slot_release(unsigned slot);   // the slot is given back (its last fence is done): its descriptor pools are destroyed
 void vka_hostmem_cmdbuf_gone(int64_t n);     // command buffers freed with a retired slot's command pool (vka_hostmem.c VKO_CMDBUF)
 void vka_pso_trim(void);   // called by the replay thread between submissions

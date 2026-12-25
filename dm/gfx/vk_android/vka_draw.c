@@ -25,6 +25,7 @@
 #include "vka_wbfollow.h"
 #include "vka_rplist.h"
 #include "vka_psogate.h"
+#include "vka_pushdraw.h"
 #include "vka_vdef.h"
 #include "vka_dsplanes.h"
 #include "vka_rp_area.h"
@@ -237,6 +238,13 @@ void vka_draw_slot_release(unsigned slot) {
     if (slot >= VKA_NSLOT) return;
     for (int i = 0; i < g_ndp[slot]; i++) { if (g_dp[slot][i] && vk.vkDestroyDescriptorPool) vk.vkDestroyDescriptorPool(V.dev, g_dp[slot][i], NULL); g_dp[slot][i] = VK_NULL_HANDLE; }
     g_ndp[slot] = g_cur_dp[slot] = 0;
+}
+int vka_push_draw_for(uint32_t ndesc) {
+    char b[16];
+    int set = vka_env_str("DM_VK_PUSH_DRAW", b, sizeof b);
+    int env = set ? (VKA_ENV("DM_VK_PUSH_DRAW", 0) != 0) : -1;
+    return vkpd_use_push(V.push_desc && vk.vkCmdPushDescriptorSetKHR != NULL,
+                         V.max_push, ndesc, V.qcom_old, env);
 }
 VkDescriptorSet vka_draw_set_alloc(VkDescriptorSetLayout l) {
     for (;;) {
@@ -2372,6 +2380,23 @@ static void ib_bind(VkBuffer b, VkDeviceSize o, VkIndexType t) {
 }
 static void inst_reset(void);
 void vka_compute_push_invalidate(void) { g_pd[1].n = 0; }
+int vka_sub_bind_set0(VkCommandBuffer cb, VkPipelineBindPoint bp, VkPipelineLayout pl,
+                      VkDescriptorSetLayout dsl, int push, uint32_t n, VkWriteDescriptorSet *w) {
+    if (!cb || !pl || n > VKPD_MAX_WRITES || (n && !w)) return 0;
+    if (push) {
+        if (!vk.vkCmdPushDescriptorSetKHR) return 0;
+        if (n) vk.vkCmdPushDescriptorSetKHR(cb, bp, pl, 0, n, w);
+    } else {
+        if (!dsl) return 0;
+        VkDescriptorSet set = vka_draw_set_alloc(dsl);
+        if (!set) return 0;
+        for (uint32_t i = 0; i < n && i < VKPD_MAX_WRITES; i++) w[i].dstSet = set;
+        if (n) vk.vkUpdateDescriptorSets(V.dev, n, w, 0, NULL);
+        vk.vkCmdBindDescriptorSets(cb, bp, pl, 0, 1, &set, 0, NULL);
+    }
+    g_pd[bp == VK_PIPELINE_BIND_POINT_COMPUTE].n = 0;
+    return 1;
+}
 void vka_dyn_invalidate(void) { DY.valid = 0; DY.last_mesh = 0; VB.valid = 0; VBC.valid = 0; IB.valid = 0; g_pd[0].n = g_pd[1].n = 0; inst_reset(); }
 #define PT(i) do { if (g_prof) { uint64_t t_ = cntvct(); if ((i) > 0 && g_pt_ph == (i) - 1) g_pt[(i) > 0 ? (i) - 1 : 0] += t_ - g_pt_last; g_pt_last = t_; g_pt_ph = (i); } } while (0)
 // ---------- Instanced runs (DM_VK_INSTANCE) ----------
@@ -3472,7 +3497,8 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
                 vk.vkCmdBindPipeline(g_cb, VK_PIPELINE_BIND_POINT_GRAPHICS, ip); DY.pipe = ip;
                 if (g_pipe_forget_ds) { VB.vin_stale = 1; dy_forget_ds(); }
                 g_w.bi[i_wv].range = wv; g_w.bi[i_wp].range = wp;
-                vk.vkCmdPushDescriptorSetKHR(g_cb, VK_PIPELINE_BIND_POINT_GRAPHICS, lay.layout, 0, g_w.n, g_w.w); g_pd[0].n = 0;
+                if (!sets_push(&lay, VK_PIPELINE_BIND_POINT_GRAPHICS, g_dry_pool)) { g_skipped++; return; }
+                g_pd[0].n = 0;
                 RUN.open = 1; RUN.ipipe = ip; RUN.wv = i_wv; RUN.wp = i_wp; RUN.win_v = wv; RUN.win_p = wp; RUN.n = 1;
                 RUN.table = (uint32_t *)i_ta.ptr; RUN.args = (uint32_t *)i_aa.ptr; RUN.table[0] = 0;
             } else if (!sets_push(&lay, VK_PIPELINE_BIND_POINT_GRAPHICS, g_dry_pool)) { g_skipped++; return; }
@@ -3890,15 +3916,15 @@ static void ndsr_rects(const vka_dstate *d, const vka_img *a, const vka_img *b, 
     if (NDSR_RECTS && ok && VKA_ENV("DM_VK_NDSR_RECT", 1)) { r[0] = w[0]; r[1] = w[1]; r[2] = w[2] - w[0] + 1; r[3] = w[3] - w[1] + 1; r[4] = w[4]; r[5] = w[5]; r[6] = w[6] - w[4] + 1; r[7] = w[7] - w[5] + 1; }
     else { r[0] = r[1] = r[4] = r[5] = 0; r[2] = (int)a->w; r[3] = (int)a->h; r[6] = (int)b->w; r[7] = (int)b->h; }
 }
-static struct { int state; VkDescriptorSetLayout dsl; VkPipelineLayout lay; VkSampler samp; VkPipeline p[NF_N][2][3]; signed char bad[NF_N][2][3];
+static struct { int state, push; VkDescriptorSetLayout dsl; VkPipelineLayout lay; VkSampler samp; VkPipeline p[NF_N][2][3]; signed char bad[NF_N][2][3];
                 VkImage mid; VkDeviceMemory mem; VkImageView mv; uint32_t mw, mh; } g_nf;
 static void nf_mid_free(void *p) { VkImage *a = p; vk.vkDestroyImageView(V.dev, (VkImageView)(uintptr_t)a[1], NULL); vk.vkDestroyImage(V.dev, a[0], NULL); vk.vkFreeMemory(V.dev, (VkDeviceMemory)(uintptr_t)a[2], NULL); free(p); }
 static int nf_ready(void) {
     if (g_nf.state) return g_nf.state > 0;
     g_nf.state = -1;
-    if (!V.push_desc) { VRED("NDSR FSR: no push descriptors: the stretch instead"); return 0; }
+    g_nf.push = vka_push_draw_for(2);
     VkDescriptorSetLayoutBinding b[2] = {{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
-    VkDescriptorSetLayoutCreateInfo dl = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, .bindingCount = 2, .pBindings = b};
+    VkDescriptorSetLayoutCreateInfo dl = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = g_nf.push ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0, .bindingCount = 2, .pBindings = b};
     VkPushConstantRange pc = {VK_SHADER_STAGE_COMPUTE_BIT, 0, NF_PC_BYTES};
     VkSamplerCreateInfo si = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_LINEAR, .minFilter = VK_FILTER_LINEAR, .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
                               .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .maxLod = 0.25f};
@@ -3955,15 +3981,15 @@ static int nf_mid(uint32_t w, uint32_t h) {   // the intermediate image for RCAS
     g_nf.mw = w; g_nf.mh = h; return 1;
 }
 static uint32_t nf_bits(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
-static void nf_pass(VkPipeline pipe, VkImageView src, VkImageLayout ls, VkImageView dst, VkImageLayout ld, const uint32_t pc[NF_PC], uint32_t w, uint32_t h) {
+static int nf_pass(VkPipeline pipe, VkImageView src, VkImageLayout ls, VkImageView dst, VkImageLayout ld, const uint32_t pc[NF_PC], uint32_t w, uint32_t h) {
     VkDescriptorImageInfo ii[2] = {{g_nf.samp, src, ls}, {VK_NULL_HANDLE, dst, ld}};
     VkWriteDescriptorSet wr[2] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii[0]},
                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &ii[1]}};
     vk.vkCmdBindPipeline(g_cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
-    vk.vkCmdPushDescriptorSetKHR(g_cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_nf.lay, 0, 2, wr);
-    vka_compute_push_invalidate();   // the dispatches' last push is no longer bound (another layout disturbs set 0): the next dispatch pushes again (push_same, DM_VK_PUSH_DEDUP)
+    if (!vka_sub_bind_set0(g_cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_nf.lay, g_nf.dsl, g_nf.push, 2, wr)) return 0;
     vk.vkCmdPushConstants(g_cb, g_nf.lay, VK_SHADER_STAGE_COMPUTE_BIT, 0, NF_PC_BYTES, pc);
     vk.vkCmdDispatch(g_cb, (w + 7) / 8, (h + 7) / 8, 1);
+    return 1;
 }
 int vka_ndsr_abi(void) { return NDSR_ABI_MIXED ? 0 : VKA_NDSR_FSR_ABI; }   // the stand-ins' interface in this build, 0 mixed headers (vka_fgui.c fg_ui_src ndsr)
 static int ndsr_fsr(int tin, int tout, vka_img *a, vka_img *b, VkFormat fb, int sq, int kernel, const int rc[8]) {   // fb: the output texture's format (vka_tex_id_vkfmt); rc: ndsr_rects
@@ -3987,12 +4013,12 @@ static int ndsr_fsr(int tin, int tout, vka_img *a, vka_img *b, VkFormat fb, int 
     pc[16] = ow; pc[17] = oh; pc[18] = rcas ? 0 : (uint32_t)rc[4]; pc[19] = rcas ? 0 : (uint32_t)rc[5];
     for (int i = 0; i < 4; i++) pc[20 + i] = nf_bits((float)rc[i]);   // the input rectangle: the bilinear and nearest kernels' origin, and every kernel's taps (ndsr_crop.h)
     vka_barrier(g_cb);
-    nf_pass(p1, va, la, rcas ? g_nf.mv : vb, rcas ? VK_IMAGE_LAYOUT_GENERAL : lb, pc, ow, oh);
+    if (!nf_pass(p1, va, la, rcas ? g_nf.mv : vb, rcas ? VK_IMAGE_LAYOUT_GENERAL : lb, pc, ow, oh)) return 0;
     if (rcas) {
         vka_barrier(g_cb);
         memset(pc, 0, 64); pc[0] = nf_bits(exp2f(-sharp));   // FsrRcasCon's con0.x (the packed half at word 1 is for the 16-bit path)
         pc[18] = (uint32_t)rc[4]; pc[19] = (uint32_t)rc[5];
-        nf_pass(p2, g_nf.mv, VK_IMAGE_LAYOUT_GENERAL, vb, lb, pc, ow, oh);
+        if (!nf_pass(p2, g_nf.mv, VK_IMAGE_LAYOUT_GENERAL, vb, lb, pc, ow, oh)) return 0;
     }
     vka_barrier(g_cb);
     static uint32_t lw, lh, lo, lk; if (a->w != lw || a->h != lh || b->w != lo || (uint32_t)(kernel << 2 | sq << 1 | rcas) != lk) {   // logged again at every size or mode change
@@ -4073,7 +4099,7 @@ static int ndsr_sgsr(int tin, int tout, vka_img *a, vka_img *b, VkFormat fb, int
     uint32_t pc[NF_PC] = {0}; for (int i = 0; i < 4; i++) pc[i] = nf_bits(vp[i]);
     pc[4] = (uint32_t)rc[6]; pc[5] = (uint32_t)rc[7]; pc[6] = (uint32_t)rc[4]; pc[7] = (uint32_t)rc[5]; for (int i = 0; i < 4; i++) pc[8 + i] = nf_bits((float)rc[i]);
     vka_barrier(g_cb);
-    nf_pass(*pp, va, la, vb, lb, pc, (uint32_t)rc[6], (uint32_t)rc[7]);
+    if (!nf_pass(*pp, va, la, vb, lb, pc, (uint32_t)rc[6], (uint32_t)rc[7])) return 0;
     vka_barrier(g_cb);
     static uint32_t lw, lh, lo, lk; if (a->w != lw || a->h != lh || b->w != lo || (uint32_t)(a0 << 3 | sq << 2 | ns) != lk) {   // logged again at every size or mode change
         lw = a->w; lh = a->h; lo = b->w; lk = (uint32_t)(a0 << 3 | sq << 2 | ns);

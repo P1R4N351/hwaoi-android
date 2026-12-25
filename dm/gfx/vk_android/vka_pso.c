@@ -145,7 +145,7 @@ static int layout_slow(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout
     // push state (vkCmdPushDescriptorSetKHR) builds two arrays through one helper that frees the first, which the state keeps, and later pushes write into the
     // freed block (Star Fox's opening: vkEndCommandBuffer, vkResetCommandBuffer or the push itself fault; docs/reference/rendering.md "Pushed descriptors corrupt the driver's heap"). The draws' and dispatches'
     // descriptors go into sets there instead; the replay's own few fixed-layout pushes stay. DM_VK_PUSH_DRAW=0/1 overrides
-    L->ndesc = ndesc; L->push = V.push_desc && ndesc <= V.max_push && VKA_ENV("DM_VK_PUSH_DRAW", !V.qcom_old);
+    L->ndesc = ndesc; L->push = vka_push_draw_for(ndesc);
     for (uint32_t i = 0; i < k.n; i++) lb[i] = (VkDescriptorSetLayoutBinding){k.b[i].binding, (VkDescriptorType)k.b[i].desc, k.b[i].count, k.b[i].stages, NULL};
     VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = L->push ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0, .bindingCount = k.n, .pBindings = lb};
     VkResult r = vk.vkCreateDescriptorSetLayout(V.dev, &li, NULL, &L->set0);

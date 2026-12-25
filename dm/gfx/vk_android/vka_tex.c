@@ -2949,7 +2949,7 @@ static int twb_tgt_kind(const vka_img *im, int color_level) {
     if (!vka_twb_tgt_shape(&t, twb_tgt_on(), im->w, im->h, (uint32_t)im->d.format, im->d.flags)) return 0;
     unsigned flags = im->d.flags, pf = 0;
     int sparse = 0, live = im->pgen && nvn_pool_live(im->pool, &pf, &sparse) == im->pgen;
-    const vka_twb_tgt_in in = {V.push_desc != 0, color_level, im->par != NULL, im->track != 0, im->mem != NULL, im->samples, im->layers,
+    const vka_twb_tgt_in in = {color_level, im->par != NULL, im->track != 0, im->mem != NULL, im->samples, im->layers,
         im->d.target == NVN_TEXTURE_TARGET_2D, im->w == im->d.width && im->h == im->d.height,
         im->f.kind < 3 && im->f.bw == 1 && im->f.bh == 1 && im->f.bpb && !(im->f.bpb & (im->f.bpb - 1)),
         (flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) != 0, (flags & NVN_TEXTURE_FLAGS_SPARSE) != 0,
@@ -2959,44 +2959,48 @@ static int twb_tgt_kind(const vka_img *im, int color_level) {
 
 static VkPipeline g_tiled_wb_pipe;
 static VkPipelineLayout g_tiled_wb_layout;
+static VkDescriptorSetLayout g_tiled_wb_dsl;
+static int g_tiled_wb_push;
 static int tiled_wb_pipeline(void) {
     static int attempted;
     if (attempted) return g_tiled_wb_pipe != VK_NULL_HANDLE;
     attempted = 1;
+    g_tiled_wb_push = vka_push_draw_for(2);
     VkDescriptorSetLayoutBinding bindings[2] = {
         {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
     };
     VkDescriptorSetLayoutCreateInfo di = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-        .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
+        .flags = g_tiled_wb_push ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0,
         .bindingCount = 2, .pBindings = bindings};
-    VkDescriptorSetLayout set;
-    if (vk.vkCreateDescriptorSetLayout(V.dev, &di, NULL, &set)) return 0;
+    if (vk.vkCreateDescriptorSetLayout(V.dev, &di, NULL, &g_tiled_wb_dsl)) return 0;
     VkPushConstantRange push = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 9 * sizeof(uint32_t)};
     VkPipelineLayoutCreateInfo li = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-        .setLayoutCount = 1, .pSetLayouts = &set, .pushConstantRangeCount = 1, .pPushConstantRanges = &push};
+        .setLayoutCount = 1, .pSetLayouts = &g_tiled_wb_dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &push};
     VkResult rc = vk.vkCreatePipelineLayout(V.dev, &li, NULL, &g_tiled_wb_layout);
-    vk.vkDestroyDescriptorSetLayout(V.dev, set, NULL);
-    if (rc) return 0;
+    if (rc) {
+        vk.vkDestroyDescriptorSetLayout(V.dev, g_tiled_wb_dsl, NULL);
+        g_tiled_wb_dsl = VK_NULL_HANDLE;
+        return 0;
+    }
     VkShaderModuleCreateInfo si = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
         .codeSize = sizeof SPV_BLOCK_LINEAR, .pCode = SPV_BLOCK_LINEAR};
     VkShaderModule module;
     rc = vk.vkCreateShaderModule(V.dev, &si, NULL, &module);
-    if (rc) {
-        vk.vkDestroyPipelineLayout(V.dev, g_tiled_wb_layout, NULL);
-        g_tiled_wb_layout = VK_NULL_HANDLE;
-        return 0;
+    if (!rc) {
+        VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+            .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                      .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = module, .pName = "main"},
+            .layout = g_tiled_wb_layout};
+        rc = vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, &g_tiled_wb_pipe);
+        vk.vkDestroyShaderModule(V.dev, module, NULL);
     }
-    VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
-        .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-                  .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = module, .pName = "main"},
-        .layout = g_tiled_wb_layout};
-    rc = vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, &g_tiled_wb_pipe);
-    vk.vkDestroyShaderModule(V.dev, module, NULL);
     if (rc) {
         g_tiled_wb_pipe = VK_NULL_HANDLE;
         vk.vkDestroyPipelineLayout(V.dev, g_tiled_wb_layout, NULL);
         g_tiled_wb_layout = VK_NULL_HANDLE;
+        vk.vkDestroyDescriptorSetLayout(V.dev, g_tiled_wb_dsl, NULL);
+        g_tiled_wb_dsl = VK_NULL_HANDLE;
     }
     return rc == VK_SUCCESS;
 }
@@ -3057,7 +3061,7 @@ static int tiled_wb_record(VkCommandBuffer cb, vka_img *im, uint32_t levels) {
         writes[i] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = i,
             .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &buffers[i]};
     vk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_tiled_wb_pipe);
-    vk.vkCmdPushDescriptorSetKHR(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_tiled_wb_layout, 0, 2, writes);
+    if (!vka_sub_bind_set0(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_tiled_wb_layout, g_tiled_wb_dsl, g_tiled_wb_push, 2, writes)) return 0;
     for (uint32_t i = 0; i < count; i++) {
         vk.vkCmdPushConstants(cb, g_tiled_wb_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof geometry[i], geometry[i]);
         vk.vkCmdDispatch(cb, (geometry[i][7] + 63) / 64, 1, 1);
@@ -3146,7 +3150,7 @@ void vka_img_written_lv_at(vka_img *im, uint32_t lv, int color_level, const char
         if (!im->wb_pending) { wb_queue_locked(im); if (im->wb_pending) im->wb_gob = wbk == 2; }
         if (wbk == 2) { place = im->mem; place_len = im->L.size > 512 ? im->L.size : 512; }
     }
-    else if (color_level >= 0 && color_level < 32 && V.push_desc
+    else if (color_level >= 0 && color_level < 32
              && ((VKA_ENV("DM_VK_TILED_WB", 2) == 1 && tiled_wb_kind(im))   // off by default until the compute pass's GPU cost per submission is measured (DM_VK_TILED_WB=1 on)
                  || twb_tgt_kind(im, color_level))) {                  // the profile's target (tiled_wb_target, DM_VK_TILED_WB_TARGET), whatever DM_VK_TILED_WB is
         wb_queue_locked(im);
