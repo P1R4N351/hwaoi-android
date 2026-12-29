@@ -19,22 +19,6 @@
         <item>性能</item>
     </string-array>
     <string name="render_restart_note">此更改将在游戏重启后生效。</string>
-    <string name="cheats_title">金手指</string>
-    <string name="cheats_caution">使用金手指修改的数值会在游戏存档时保存。</string>
-    <string name="cheats_on">金手指列表位于游戏内面板（常规）。修改的数值会在游戏存档时保存</string>
-    <string name="cheats_off">无金手指</string>
-    <string name="cheats_files_title">金手指文件</string>
-    <string name="cheats_files_note">游戏自带的文件，以及你为此游戏版本导入的 Atmosphère 格式文件</string>
-    <string name="cheats_shipped">%1$s（随应用提供）</string>
-    <string name="cheats_shipped_missing">游戏自带的文件：请重新准备，将其加入此游戏的游戏包</string>
-    <string name="cheats_import_file">导入金手指文件…</string>
-    <string name="cheats_export">导出金手指…</string>
-    <string name="cheats_import_zip">导入金手指…</string>
-    <string name="cheats_remove">移除</string>
-    <string name="cheats_imported">已导入 %1$s。其中的金手指将从下次启动起显示在游戏内面板中。</string>
-    <string name="cheats_refused">未导入：%1$s</string>
-    <string name="cheats_zip_done">已导入 %1$d 个金手指文件和金手指开关。</string>
-    <string name="cheats_exported">金手指已导出。</string>
     <string name="settings_language_title">语言</string>
     <string name="settings_language_system">系统默认（%1$s）</string>
     <string name="common_about">关于</string>
@@ -49,7 +33,6 @@
     <string name="common_defaults_for_all_games">所有游戏的默认设置</string>
     <string name="common_display">显示</string>
     <string name="common_done">完成</string>
-    <string name="common_dynamic_resolution">动态分辨率</string>
     <string name="common_folders">文件夹</string>
     <string name="common_frame_rate_cap">帧率上限</string>
     <string name="common_fsr_sharpness">FSR 锐度</string>
@@ -71,8 +54,6 @@
     <string name="common_resolution">分辨率</string>
     <string name="common_rumble">震动</string>
     <string name="common_screen_rotation">屏幕旋转</string>
-    <string name="common_screen_scaling">屏幕缩放</string>
-    <string name="common_screen_sharpness">屏幕锐度</string>
     <string name="common_share_log">分享日志</string>
     <string name="common_stop">停止</string>
     <string name="common_system">系统</string>
@@ -205,14 +186,11 @@
     <string name="settings_while_home_shows_a_game">在主页显示正在准备的游戏时</string>
     <string name="settings_xbox_button_label_swap">Xbox 按键标签互换</string>
     <string name="game_1_player">1 名玩家</string>
-    <string name="game_3d_scene">3D 场景</string>
     <string name="game_a_game_s_data">游戏数据</string>
     <string name="game_a_game_s_pack_and">游戏仍在你的列表中时，其游戏包和着色器会保留。“移除游戏数据…”会先显示将要删除的内容。</string>
     <string name="game_a_short_pop_in_not">短暂的画面延迟出现，而非卡顿</string>
-    <string name="game_advanced_for_testers_nwindow_and">高级（供测试人员使用）\n窗口与 3D 场景分开设置</string>
     <string name="game_advanced_switches">高级开关</string>
     <string name="game_android_places_the_threads">由 Android 分配线程</string>
-    <string name="game_aspect_ratio">宽高比</string>
     <string name="game_back_from_the_background_paused">从后台返回：保持暂停，点按后继续</string>
     <string name="game_back_from_the_background_runs">从后台返回：立即继续运行</string>
     <string name="game_back_to_the_game">返回游戏</string>
@@ -223,11 +201,9 @@
     <string name="game_clear">清除</string>
     <string name="game_close_the_panel_back_to">关闭面板，返回游戏</string>
     <string name="game_controller_panel">手柄面板</string>
-    <string name="game_could_not_save_link_play">无法保存 Link Play 设置。</string>
     <string name="game_details">详情</string>
     <string name="game_don_t_show_this_again">不再显示</string>
     <string name="game_download_a_driver_github_releases">下载驱动（GitHub 发布页）</string>
-    <string name="game_draws_every_layer">绘制每一层</string>
     <string name="game_dynamic_rendering">动态渲染</string>
     <string name="game_edit_the_controls_layout">编辑控制布局…</string>
     <string name="game_enter_text">输入文字</string>
@@ -237,9 +213,7 @@
     <string name="game_frame_generation_lsfg">插帧（LSFG）</string>
     <string name="game_frames_per_game_frame">每个游戏帧生成的帧数</string>
     <string name="game_full">（完整）</string>
-    <string name="game_full_game_speed">完整游戏速度</string>
     <string name="game_full_game_speed_at_low">低帧率时保持完整游戏速度</string>
-    <string name="game_full_vegetation">完整植被</string>
     <string name="game_game">游戏</string>
     <string name="game_game_language">游戏语言</string>
     <string name="game_cover_image">封面图片</string>
@@ -252,30 +226,20 @@
     <string name="game_cover_could_not_be_read">无法读取该图片。</string>
     <string name="game_gpu_driver_takes_effect_at">GPU 驱动（下次启动游戏时生效）</string>
     <string name="game_gpu_timing">GPU 计时</string>
-    <string name="game_hidden_layers_off">关闭隐藏层</string>
     <string name="game_hide_advanced">隐藏高级选项</string>
-    <string name="game_hold_60_fps">保持 60 fps</string>
     <string name="game_hold_60_fps_never_drop">保持 60 fps：不降到 30，不停帧</string>
-    <string name="game_host_ipv4_address_optional_port">主机 IPv4 地址（可加 :端口）</string>
-    <string name="game_host_room_code_xxxx_xxxx">主机房间码：XXXX-XXXX-XXXX-XXXX</string>
     <string name="game_how_far_the_phone_s">手机陀螺仪使瞄准转动的幅度；下次启动生效</string>
     <string name="game_import_a_library">导入库</string>
     <string name="game_install">安装…</string>
     <string name="game_install_a_driver_zip_with">安装驱动 zip（包含 meta.json）</string>
     <string name="game_instanced_draws">实例化绘制</string>
-    <string name="game_internet_tailscale">互联网 / Tailscale</string>
-    <string name="game_its_cheats_leave_the_in">其金手指将从下次启动起从游戏内面板中移除。游戏自带的文件保留不变。</string>
-    <string name="game_join_a_world_hosted_in">加入在 PC 上的 Recompia 中创建的世界。输入主机的 IPv4 地址；如使用互联网 / Tailscale，还需输入其房间码。</string>
     <string name="game_keep_running">继续运行</string>
     <string name="game_less_cpu_a_pass_on">在 Qualcomm 驱动上每个通道减少 CPU 占用</string>
-    <string name="game_link_play">Link Play</string>
     <string name="game_looking_at_the_app_s">正在查看应用存储…</string>
     <string name="game_made_when_first_drawn_may">首次绘制时生成：可能卡顿</string>
     <string name="game_mode_performance_the_only_shader">模式：性能（Eden 的 LSFG 使用的唯一着色器集）</string>
-    <string name="game_motion_clarity">动态清晰度</string>
     <string name="game_motion_estimation_resolution_lower_i">运动估计分辨率（越低越快）</string>
     <string name="game_motion_sensitivity">体感灵敏度</string>
-    <string name="game_needs_prepare_again">" · 需要重新准备"</string>
     <string name="game_none">无</string>
     <string name="game_not_in_this_build_built">此版本不包含（构建时使用了 -PnxLsfg=false）。</string>
     <string name="game_not_now">暂不</string>
@@ -319,7 +283,6 @@
     <string name="game_ram_saver_strong">内存节省：强力</string>
     <string name="game_ram_saver_strong_off">与内存节省相同</string>
     <string name="game_ram_saver_strong_on">进一步减少内存：省略最精细的两级纹理（纹理只保留十六分之一）、纹理缓存为内存的六分之一、一次只在后台编译一个管线。包含内存节省；不会自动开启帧生成</string>
-    <string name="game_recommended_for_this_phone">此手机推荐</string>
     <string name="game_remove_picked">移除所选…</string>
     <string name="game_remove_ticked">移除已勾选项</string>
     <string name="game_removing">正在移除…</string>
@@ -329,7 +292,6 @@
     <string name="game_reset_to_defaults">恢复默认设置</string>
     <string name="game_rumble_the_game_s_vibration">震动（游戏的振动效果）</string>
     <string name="game_save">保存</string>
-    <string name="game_saved_for_next_time_including">保存供下次使用，即使 Link Play 已关闭。在游戏下次启动时生效。游戏内：PC &gt; Link Play &gt; 本地连接 &gt; 拜访。</string>
     <string name="game_saves">存档</string>
     <string name="game_selected">，已选中</string>
     <string name="game_shaders">着色器</string>
@@ -341,7 +303,6 @@
     <string name="game_shaders_while_playing">游玩时的着色器</string>
     <string name="game_show_hide_button_top_centre">显示/隐藏按钮（顶部中央）</string>
     <string name="game_show_the_log_over_the">在游戏上方显示日志</string>
-    <string name="game_skips_layers_drawn_over_later">跳过之后被覆盖的层</string>
     <string name="game_stop_the_game">停止游戏</string>
     <string name="game_stop_the_game_2">停止游戏？</string>
     <string name="game_switch_2_edition">Switch 2 Edition</string>
@@ -351,19 +312,14 @@
     <string name="game_the_game_ends_unsaved_progress">游戏将结束；未保存的进度会丢失。日志会保留，可用于“分享日志”。</string>
     <string name="game_the_game_s_own">游戏自带</string>
     <string name="game_the_game_will_follow_global">游戏将跟随全局设置。额外环境变量行会保留。</string>
-    <string name="game_the_settings_you_changed_for">你为此游戏更改过且对此手机有推荐值的设置会重新采用推荐值。其他设置保持不变。</string>
     <string name="game_this_game_picks_its_own">此游戏自行选择帧率</string>
     <string name="game_this_makes_the_whole_shader">这会用此版本重新生成整套着色器。需要一些时间：请保持手机充电。在完成之前，游戏仍使用旧着色器运行。</string>
     <string name="game_update_shaders">更新着色器</string>
     <string name="game_update_shaders_2">更新着色器？</string>
-    <string name="game_use_recommended">使用推荐值</string>
-    <string name="game_use_the_same_internet_setting">使用与 PC 主机相同的互联网设置。开启后需要房间码。</string>
     <string name="game_vibrate_on_press">按下时振动</string>
     <string name="game_what_the_game_s_gpu">游戏的 GPU 时间戳测量的内容：按分段可让其动态分辨率看到真实的 GPU 时间</string>
-    <string name="game_window">窗口</string>
     <string name="game_with_the_device_save">，包括设备存档</string>
     <string name="game_xbox_button_labels">Xbox 按键标签</string>
-    <string name="game_your_own_values_stay_change">你自己的数值会保留：可更改下方任意设置。</string>
     <string name="prepare_build_shaders">生成着色器</string>
     <string name="prepare_copy_and_use">复制并使用</string>
     <string name="prepare_copy_the_save">复制存档？</string>
@@ -415,10 +371,7 @@
     <string name="err_what_it_means">含义说明</string>
     <string name="game_performance">性能</string>
     <string name="game_storage">存储</string>
-    <string name="game_recommended">推荐</string>
-    <string name="game_custom">自定义</string>
     <string name="game_per_submission">按提交</string>
-    <string name="game_join_pc_host">加入 PC 主机</string>
     <string name="game_fixed">固定</string>
     <string name="home_updates">更新</string>
     <string name="settings_pick_another_sound">选择其他声音</string>
@@ -536,9 +489,6 @@
     </plurals>
     <string name="game_game_default_name">游戏默认（%1$s）</string>
     <string name="game_gpu_timing_explain">按分段：游戏的时间戳可看到真实的 GPU 时间，因此其动态分辨率能够自适应。按提交：整次提交只给出一个时间（旧行为）。env.txt 中的 DM_NVN_GPU_TS 行优先。</string>
-    <string name="game_window_note_tail">菜单和文字跟随窗口。标注“约”的大小为估计值。3D 图像会在准备游戏时根据你的游戏文件生成。</string>
-    <string name="game_scene_args_explain">3D 场景占画面的比例，通过游戏自身的设置调整：越高越清晰但越慢，菜单和文字保持清晰。大小为游戏绘制的最大值；负载较高时，其动态分辨率会将其降低。下次启动生效。env.txt 中的 DM_GAME_ARGS_ADD 行优先。</string>
-    <string name="game_scene_overlay_explain">3D 场景相对于窗口放大器输出的缩放比例，在放大器将其放大到窗口之前：越低越快但越模糊。菜单和文字保持清晰。在准备游戏时根据你的游戏文件生成；下次启动生效。env.txt 中的 DM_ROMFS_OVERLAY 行优先。</string>
     <string name="game_extra_env_explain">供主机使用的 KEY=VALUE 行，每行一条（# 开头为注释）。它们位于 env.txt 之后并优先于它，仅对 %1$s 生效。</string>
     <string name="err_could_not_save_job">无法保存任务：%1$s</string>
     <string name="prepare_name_is_ready">%1$s 已可游玩。</string>
@@ -574,9 +524,6 @@
     <string name="game_press_lr_hint">%1$s。请依次在每个手柄上按 L + R：第一个是玩家 1。所有人加入后，在已加入的手柄上按 A；在玩家 1 上按 B 取消。</string>
     <string name="game_player_n">玩家 %1$s</string>
     <string name="err_turn_on_all_files_access">请为 %1$s 开启“所有文件”访问权限，然后重新启动游戏。</string>
-    <plurals name="game_own_and_imported">
-        <item quantity="other">游戏自带的以及 %1$d 个导入的</item>
-    </plurals>
     <string name="err_save_still_working">%1$s 的存档备份或恢复仍在进行。</string>
     <string name="err_game_running_holds_save">%1$s 正在运行（占用着其存档）：请先停止它（其游戏内面板 › 停止游戏），然后再%2$s。游戏可能正在写入存档。</string>
     <string name="err_no_save_yet">%1$s 还没有存档：无需备份。</string>
@@ -697,20 +644,6 @@
         <item>默认</item>
         <item>最大</item>
     </string-array>
-    <string-array name="arr_dlss_modes">
-        <item>GSR 2（图像平滑）</item>
-        <item>FSR 1（锐利，快速）</item>
-        <item>双线性（最快，最柔和）</item>
-        <item>FSR 3.1（锐利，稳定）</item>
-    </string-array>
-    <string-array name="arr_screen_scale">
-        <item>最近邻</item>
-        <item>双线性</item>
-        <item>双三次</item>
-        <item>FSR 1</item>
-        <item>SGSR 1</item>
-        <item>设备（省电）</item>
-    </string-array>
     <string-array name="arr_panel_look">
         <item>小</item>
         <item>中</item>
@@ -734,22 +667,12 @@
     <string name="err_not_copied">未复制：%1$s。不会保留任何已复制的内容。</string>
     <string name="game_show_overlay">在游戏上方显示浮层</string>
     <string name="game_default_value">默认（%1$s）</string>
-    <string name="game_recommended_puts_them_back">“推荐”会将它们恢复。</string>
     <string name="prepare_old_pack_folder_kept">之前选择的游戏包文件夹（%1$s）保持原样；游戏现在使用此文件夹。</string>
     <string name="game_environment_lines">环境变量行 %1$s</string>
     <plurals name="game_n_lines">
         <item quantity="other">%1$d 行：%2$s</item>
     </plurals>
-    <string name="game_experimental">实验性</string>
-    <string name="game_never_drops_to_30_less">不会降到 30；60 以下时更不均匀</string>
-    <string name="game_drops_to_30_when_60">无法稳定 60 时降到 30</string>
-    <string name="game_normal_speed_when_the_frame">帧率下降时保持正常速度</string>
-    <string name="game_slows_down_with_the_frame">随帧率下降而变慢</string>
-    <string name="game_all_grass_and_foliage">全部草木</string>
-    <string name="game_less_grass_and_foliage_less">减少草木，减轻 GPU 负担</string>
-    <string name="game_needs_prepare_again_patches_the">需要重新准备：会修改游戏代码（存储 › 重新准备）</string>
     <string name="common_search_every_switch_each_starts">搜索所有开关；每个开关默认为自动</string>
-    <string name="game_needs_prepare_again_makes_this">需要重新准备：根据你的游戏文件生成此 3D 场景大小（存储 › 重新准备）</string>
     <string name="settings_your_sound">你的声音</string>
     <string name="home_release_app_only">" · 仅限正式版应用"</string>
     <string name="home_not_in_this_build">此版本中没有</string>
@@ -788,7 +711,6 @@
     <string name="game_the_base_game">基础游戏</string>
     <string name="game_handheld">掌机模式</string>
     <string name="game_docked">底座模式</string>
-    <string name="game_changed">已更改</string>
     <string name="game_no_path">无路径</string>
     <string name="game_the_game_s_pack_with">游戏的游戏包，包含其着色器、临时文件、日志和 DLC 链接。之后游玩需要重新准备；存档会保留。</string>
     <string name="game_game_data">游戏数据</string>
@@ -908,11 +830,9 @@
     <plurals name="game_n_built_while_you_play">
         <item quantity="other">游玩时已生成 %1$,d 个</item>
     </plurals>
-    <string name="game_turned_on_by">由 %1$s 开启</string>
     <plurals name="common_n_set">
         <item quantity="other">已设置 %1$d 项</item>
     </plurals>
-    <string name="game_recommended_colon">推荐：%1$s</string>
     <string name="home_on_n_of_m_items">开 · %1$d / %2$d 项</string>
     <string name="home_on_multiplier">开 · %1$sx</string>
     <string name="game_kept_for_game_resolution">为此游戏保留（与游戏设置 › 分辨率相同的设置）。</string>
@@ -930,12 +850,7 @@
     <string name="home_the_pack_is_for_another">该游戏包适用于此游戏的另一个更新版本。重新准备会重写游戏代码（需要几分钟；着色器会保留）。</string>
     <string name="home_unsupported_version_parts_of_the">不支持的版本：画面很可能缺少部分内容，也可能无法启动。开始游戏前会先询问。</string>
     <string name="home_this_game_has_no_pack_3">此游戏没有匹配的游戏包，且它不是“准备”可以着手处理的转储。可在游戏页面 › 存储 › 文件夹中选择游戏包，或通过存储 › 导入游戏包…导入在别处制作的游戏包。</string>
-    <string name="game_16_9_as_shipped">16:9（原始比例）</string>
-    <string name="game_sharper">更锐利</string>
-    <string name="game_softer">更柔和</string>
     <string name="game_system_the_phone_s_own">系统（手机自带的驱动）</string>
-    <string name="game_game_default_its_own_dynamic">游戏默认（其自带的动态分辨率）</string>
-    <string name="game_advanced_window_and_3d_scene">高级：窗口和 3D 场景分开设置</string>
     <string name="game_system_driver_2">系统驱动</string>
     <string name="game_for_testing_and_troubleshooting">用于测试和排查问题。</string>
     <string name="game_these_apply_at_the_next">这些在下次启动时生效。</string>
@@ -960,8 +875,6 @@
     <string name="game_frame_rate_and_frame_time">帧率和帧时间</string>
     <string name="game_drag_a_control_or_the">拖动控件或画面；捏合控件可调整大小</string>
     <string name="game_picture_drag_into_the_black">画面：拖入黑边区域</string>
-    <string name="game_temporal_sharpness">时域锐度</string>
-    <string name="game_sharpness">锐度</string>
     <string name="game_original">原始</string>
     <string name="game_phone_480p_848x480">手机 480p (848x480)</string>
     <string name="game_phone_540p_960x540">手机 540p (960x540)</string>
@@ -991,9 +904,6 @@
     <string name="game_lossless_dll_picked_by_hand">Lossless.dll：手动选取</string>
     <string name="game_that_file_is_not_a">该文件不是 Windows DLL</string>
     <string name="game_lossless_dll_the_copy_picked">Lossless.dll：之前选取的副本</string>
-    <string name="game_join_pc_host_same_wi">加入电脑主机 - 同一 Wi-Fi</string>
-    <string name="game_join_pc_host_internet_tailscale">加入电脑主机 - 互联网 / Tailscale</string>
-    <string name="game_join_pc_host_needs_setup">加入电脑主机 - 需要设置</string>
     <string name="game_the_driver">该驱动</string>
     <string name="game_download">下载…</string>
     <string name="game_pick_a_zip">选择 zip…</string>
@@ -1009,32 +919,17 @@
     <string name="game_chosen_new">已选择，新的</string>
     <string name="game_a_save_restore_or_swap">先完成了一次被中断的存档恢复或交换</string>
     <string name="game_for_every_game_without_its">适用于所有没有专属映射的游戏，从其下次启动起生效。</string>
-    <string name="game_needs_prepare_again_tail">" · 需要重新准备"</string>
-    <string name="game_drs_between">窗口的 %1$s 至 100%%</string>
     <string name="game_low_performance_here">（此处性能较低）</string>
     <string name="game_as_in_settings">与设置相同：%1$s</string>
     <string name="game_default_settings_value">默认（设置：%1$s）</string>
     <string name="game_game_default_dot">游戏默认 · %1$s</string>
-    <string name="game_recommended_value">推荐（%1$s）</string>
-    <string name="game_default_this_games">默认（此游戏的：%1$s）</string>
     <string name="game_default_main_screens">默认（主屏幕的：%1$s）</string>
-    <string name="game_aspect_native">（原生）</string>
-    <string name="game_aspect_3d_view">（3D 视图）</string>
-    <string name="game_aspect_3d_follows">（3D 视图跟随此项；HUD 和菜单保持 16:9 布局）</string>
     <string name="game_auto_colon">自动：%1$s</string>
     <string name="game_none_lower">无</string>
     <string name="game_automatic_paren">（自动）</string>
     <string name="game_now_fps_capped">当前 %1$d fps，上限为 %2$d。</string>
     <string name="game_now_fps_own">当前 %1$d fps，游戏自己的帧率。</string>
     <string name="settings_n_users_games_start_with">%1$d 个用户 · 游戏以 %2$s 开始</string>
-    <string name="game_drs_title_native">动态分辨率：%1$s（原生大小）</string>
-    <string name="game_drs_title_to_100">动态分辨率：%1$s 至 100%%</string>
-    <string name="game_clarity_steadiest">最稳定</string>
-    <string name="game_clarity_steady">稳定</string>
-    <string name="game_clarity_balanced">均衡</string>
-    <string name="game_clarity_clear">清晰</string>
-    <string name="game_clarity_clearest">最清晰</string>
-    <string name="game_clarity_may_flicker">（战斗中可能闪烁）</string>
     <string name="home_added_list">已添加：%1$s。</string>
     <string name="home_needs_prepare_list">需要准备：%1$s。未找到匹配的游戏包：其卡片上的“准备”会在这部手机上生成一个（一次只处理一个游戏）。</string>
     <string name="home_not_in_version_list">此应用版本中没有：%1$s。请安装包含它们的版本（设置 › 关于列出了此版本包含的游戏）。</string>
@@ -1086,9 +981,6 @@
     <string name="game_by_touch_swipe_or_back">。触屏操作：从右边缘向内滑动，或按返回键</string>
     <string name="prepare_copying_progress">正在复制 %1$s：%2$s / %3$s GiB（%4$d %%）\n%5$s\n\n请保持应用打开。复制到应用自己的存储空间，因此不需要“所有文件”访问权限。</string>
     <string name="game_turnip_slow_note">Turnip 驱动运行此游戏较慢（性能低）。Qualcomm 驱动（如 891.14）或“系统”更快。</string>
-    <string name="game_aspect_native_laid_out">（原生：镜头和菜单按 %1$s 布局）</string>
-    <string name="game_hold60_text">关：游戏无法维持 60 时降到 30 fps，与主机相同。开：游戏始终运行其 60 fps 模式，Banana Native 不会停帧，因此不会降到 30；帧率不够均匀，且低于 60 时游戏会稍慢一些。仅在使用 60 fps 上限时</string>
-    <string name="game_present_only_note">此游戏为实验性：上限只限制画面显示的频率，不限制游戏本身。可能出现问题（例如游戏变慢或变快）。</string>
     <string name="prepare_save_default_earlier">（默认：你早期版本的存档，位于游戏旁边。游戏下次启动时会把它复制到应用存储 %1$s 中，并从那里游玩；此文件夹不会被更改）</string>
     <string name="prepare_save_default_in_app_copied">（默认：在应用存储中；从 %1$s 复制而来，原文件夹保持不变）。</string>
     <string name="prepare_save_default_in_app">（默认：在应用存储中）。</string>
@@ -1323,30 +1215,6 @@
     <string name="hint_back">返回</string>
     <string name="hint_tap_move">点按位置移动游戏，点按游戏放下</string>
     <string name="home_add_a_game_to_start">添加游戏即可开始</string>
-    <string name="game_host_a_world">创建世界（主机）</string>
-    <string name="game_host_world_same_wi">创建世界 - 同一 Wi-Fi</string>
-    <string name="game_host_world_internet">创建世界 - 互联网 / Tailscale</string>
-    <string name="game_host_world_intro">其他玩家加入由这台手机创建的世界。他们游玩期间请保持游戏运行。</string>
-    <string name="game_host_world_address">这台手机的地址：\n%1$s</string>
-    <string name="game_host_world_no_address">未找到 Wi-Fi 地址。请先连接 Wi-Fi。</string>
-    <string name="game_host_world_code">房间代码：%1$s</string>
-    <string name="game_host_world_new_code">新代码</string>
-    <string name="game_host_world_note">同一 Wi-Fi 下的玩家用地址加入。通过互联网或 Tailscale 时还需要房间代码。流量未加密。在游戏下次启动时生效。实验性：尚未用两部手机测试。</string>
-    <string name="game_mods">模组</string>
-    <string name="game_mods_none">无</string>
-    <string name="game_mods_on_of">已开启 %1$d / %2$d</string>
-    <string name="game_mods_on">开</string>
-    <string name="game_mods_note">下次启动时覆盖在游戏数据之上的替换文件，例如文本或贴图模组、翻译。游戏转储不会被修改。暂不支持替换着色器文件的模组。</string>
-    <string name="game_mods_title">模组 · %1$s</string>
-    <string name="game_mods_import">导入模组（.zip）…</string>
-    <string name="game_mods_files">%1$d 个文件</string>
-    <string name="game_mods_turn_on">开启</string>
-    <string name="game_mods_turn_off">关闭</string>
-    <string name="game_mods_remove">移除</string>
-    <string name="game_mods_remove_q">移除 %1$s？</string>
-    <string name="game_mods_remove_note">该模组的文件将从这部手机上删除。游戏自己的文件不受影响。</string>
-    <string name="game_mods_imported">已导入 %1$s（%2$d 个文件）。下次启动时生效。</string>
-    <string name="game_mods_refused">未导入：%1$s</string>
     <string name="game_fast_fp16_shader_math">快速 FP16 着色器运算</string>
     <string name="game_fp16_on_turnip_faster">Turnip 上的 16 位半精度：着色器更快，发热更少</string>
     <string name="game_fp16_default_precision">默认精度</string>

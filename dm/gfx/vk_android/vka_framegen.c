@@ -9,6 +9,7 @@
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "vka_fg_fast.h"
+#include "vka_fgui.h"
 #include "vk_android.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,6 +54,7 @@ int nxhost_framegen_status(char *buf, int n) {
 }
 
 #ifndef NX_LSFG
+int vka_fg_wanted(void) { return 0; }
 int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence, int format, vka_img **gen, double *hold, double *out_period) {
     (void)serial; (void)crop; (void)period; (void)fence; (void)format; (void)gen;
     settings_init(); *hold = 0; *out_period = 0;
@@ -66,6 +68,7 @@ static struct {
     lsfg_modules mods;
     lsfg_chain *chain; VkExtent2D ext; int flow;
     vka_img *out[LSFG_MAX_GENERATIONS]; VkImageView out_view[LSFG_MAX_GENERATIONS];
+    vka_img *fin, *pre; VkImageView fin_view, pre_view;   // the real frame and its pre-HUD snapshot, as the chain's input copy makes them (vka_fgui.c)
     VkCommandPool pool; struct { VkCommandBuffer cb; VkFence fence; vka_img *held; } fr[NFG]; unsigned fi;
     lsfg_pacer pacer; uint64_t count; uint32_t warm_streak;
     double out_period, longer_since;   // the output period the window's frame rate is set for, and since when a longer one is wanted
@@ -126,7 +129,7 @@ static int load(void) {
 }
 
 static void teardown(void) {
-    if (!F.chain && !F.out[0]) return;
+    if (!F.chain && !F.out[0] && !F.fin) return;
     vka_queue_idle();   // (a CPU wait: a gate holding the queue opens, vka_dev.c)
     for (int i = 0; i < NFG; i++) if (F.fr[i].held) { vka_tex_drop(F.fr[i].held); F.fr[i].held = NULL; }
     lsfg_chain_free(F.chain); F.chain = NULL;
@@ -136,6 +139,11 @@ static void teardown(void) {
         if (F.out[i]) vka_tex_drop(F.out[i]);   // the last reference: destroyed by vka_tex.c (with the views the present made of it)
         F.out[i] = NULL;
     }
+    if (F.fin_view) vk.vkDestroyImageView(V.dev, F.fin_view, NULL);
+    if (F.pre_view) vk.vkDestroyImageView(V.dev, F.pre_view, NULL);
+    if (F.fin) vka_tex_drop(F.fin);
+    if (F.pre) vka_tex_drop(F.pre);
+    F.fin = F.pre = NULL; F.fin_view = F.pre_view = VK_NULL_HANDLE;
     lsfg_pacer_reset(&F.pacer); F.count = 0; F.warm_streak = 0; F.out_period = 0; F.longer_since = 0;
 }
 
@@ -191,6 +199,7 @@ static int rebuild_now(VkExtent2D e, int flow) {
     teardown();
     VkImage imgs[LSFG_MAX_GENERATIONS];
     for (int i = 0; i < LSFG_MAX_GENERATIONS; i++) { if (!(F.out[i] = out_new(e, i, &F.out_view[i]))) { teardown(); return 0; } imgs[i] = F.out[i]->img; }
+    if (!(F.fin = out_new(e, 8, &F.fin_view)) || !(F.pre = out_new(e, 9, &F.pre_view))) { teardown(); return 0; }
     uint64_t t0 = now_ns();
     F.chain = lsfg_chain_new(&F.mods, e, flow ? flow / 100.0f : 1.0f, imgs, F.out_view);
     if (!F.chain) { teardown(); return 0; }
@@ -269,6 +278,7 @@ static int fg_handle_off(void) {
     if (vka_fg_fast_on()) vka_fg_off_mark_settled(&g_fg_off_trk, sgen, F.state);
     return 0;
 }
+int vka_fg_wanted(void) { settings_init(); return atomic_load(&g_on) > 0 && F.state >= 0; }
 static double fg_calc_out_period(double period, int mult, int target, double tnow) {
     double want = target > 0 ? 1.0 / target : period / (mult < 2 ? 2 : mult > 4 ? 4 : mult);
     if (F.out_period <= 0 || want < F.out_period - 1e-4) { F.out_period = want; F.longer_since = 0; }
@@ -300,7 +310,7 @@ static vka_img *fg_acquire_valid_input(uint64_t serial, const int *crop, int for
     }
     return im;
 }
-static void fg_submit_chain_work(vka_img *im, const int r[4], VkFormat wv, uint64_t count, int warm, size_t *ng, uint64_t fence) {
+static void fg_submit_chain_work(vka_img *im, VkImage snap, const int r[4], VkFormat wv, uint64_t count, int warm, size_t *ng, uint64_t fence) {
     unsigned k = F.fi++ % NFG;
     if (!F.fr[k].cb) {
         if (!F.pool) { VkCommandPoolCreateInfo pi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = V.qf}; vk.vkCreateCommandPool(V.dev, &pi, NULL, &F.pool); }
@@ -314,15 +324,29 @@ static void fg_submit_chain_work(vka_img *im, const int r[4], VkFormat wv, uint6
     VkCommandBuffer cb = F.fr[k].cb; vk.vkResetCommandBuffer(cb, 0);
     VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     vk.vkBeginCommandBuffer(cb, &bi); vka_barrier(cb);
-    if (wv) {
-        VkImageCopy c = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {r[0], r[1], 0}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {(uint32_t)r[2], (uint32_t)r[3], 1}};
-        vk.vkCmdCopyImage(cb, im->img, VK_IMAGE_LAYOUT_GENERAL, lsfg_chain_input(F.chain, count), VK_IMAGE_LAYOUT_GENERAL, 1, &c);
-    } else {
-        VkImageBlit b = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{r[0], r[1], 0}, {r[0] + r[2], r[1] + r[3], 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {r[2], r[3], 1}}};
-        vk.vkCmdBlitImage(cb, im->img, VK_IMAGE_LAYOUT_GENERAL, lsfg_chain_input(F.chain, count), VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_NEAREST);
+    // The window texture's crop into the chain's input; with a pre-HUD snapshot (vka_fgui.c), the snapshot goes to the chain and both are kept for the compose pass
+    VkImage in_src[2] = {snap ? snap : im->img, im->img}, in_dst[2] = {snap ? F.pre->img : lsfg_chain_input(F.chain, count), F.fin->img};
+    for (int i = 0; i < (snap ? 2 : 1); i++) {
+        if (wv) {
+            VkImageCopy c = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {r[0], r[1], 0}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {(uint32_t)r[2], (uint32_t)r[3], 1}};
+            vk.vkCmdCopyImage(cb, in_src[i], VK_IMAGE_LAYOUT_GENERAL, in_dst[i], VK_IMAGE_LAYOUT_GENERAL, 1, &c);
+        } else {
+            VkImageBlit b = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{r[0], r[1], 0}, {r[0] + r[2], r[1] + r[3], 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {r[2], r[3], 1}}};
+            vk.vkCmdBlitImage(cb, in_src[i], VK_IMAGE_LAYOUT_GENERAL, in_dst[i], VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_NEAREST);
+        }
+    }
+    if (snap) {
+        vka_barrier(cb);
+        VkImageCopy c = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {(uint32_t)r[2], (uint32_t)r[3], 1}};
+        vk.vkCmdCopyImage(cb, F.pre->img, VK_IMAGE_LAYOUT_GENERAL, lsfg_chain_input(F.chain, count), VK_IMAGE_LAYOUT_GENERAL, 1, &c);
+        vka_barrier(cb);
     }
     if (warm) lsfg_chain_shared(F.chain, cb, count);
     for (size_t g = 0; g < *ng; g++) lsfg_chain_generate(F.chain, cb, count, *ng, g);
+    if (snap && *ng) {   // the real frame's HUD over each generated frame
+        vka_barrier(cb);
+        for (size_t g = 0; g < *ng; g++) vka_fgui_compose(cb, F.out_view[g], F.fin_view, F.pre_view, (uint32_t)r[2], (uint32_t)r[3]);
+    }
     vka_barrier(cb); vk.vkEndCommandBuffer(cb);
     VkPipelineStageFlags st = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     VkTimelineSemaphoreSubmitInfo ti = {VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO, .waitSemaphoreValueCount = 1, .pWaitSemaphoreValues = &fence};
@@ -374,7 +398,10 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
         double n = gp * 1e9 / (double)rns; size_t fit = n < 1.9 ? 0 : (size_t)(n + 0.1) - 1;
         if (ng > fit) { ng = fit; capped = 1; F.pacer.issued = ng; }
     }
-    fg_submit_chain_work(im, r, wv, count, warm, &ng, fence);
+    VkImage snap = VK_NULL_HANDLE; uint32_t sw = 0, sh = 0;
+    if (vka_fgui_wanted()) vka_fgui_shown((uint32_t)(r[0] + r[2]), (uint32_t)(r[1] + r[3]));   // the picture: the crop from the image's corner (a 1920x1080 picture in a 3840x2160 window image), the size the HUD pass composes
+    if (vka_fgui_wanted() && vka_fgui_take(im->img, fence, &snap, &sw, &sh) && ((uint32_t)(r[0] + r[2]) > sw || (uint32_t)(r[1] + r[3]) > sh)) snap = VK_NULL_HANDLE;
+    fg_submit_chain_work(im, snap, r, wv, count, warm, &ng, fence);
     for (size_t g = 0; g < ng; g++) gen[g] = F.out[g];
     double interval = F.pacer.smoothed_interval > period ? F.pacer.smoothed_interval : period;
     if (ng) *hold = interval / (double)(ng + 1);

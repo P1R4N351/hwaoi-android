@@ -37,14 +37,16 @@ final class WarriorsCompanionDraw {
     private final Path clipPath = new Path();
     private final Path diamondPath = new Path();
     private final WarriorsCompanionLayout.Scene scene = new WarriorsCompanionLayout.Scene();
+    private Bitmap mapAlert, pickup, currency;
+    private Bitmap[] fly = new Bitmap[WarriorsCompanionLayout.FLY_STREAMS];
+    private final float[] obstacles = new float[4 * WarriorsCompanionLayout.MAX_OBSTACLES], band = new float[4];
+    private int nObstacles;
+    private boolean mapAlertTop;
     private Bitmap lastBackdrop, lastMinimap, lastObjective, lastLeftHud;
     private BitmapShader backdropShader;
     private final Rect srcRect = new Rect();
-    private final int[] hudRow = new int[WarriorsCompanionLayout.MAX_SCAN_WIDTH];
     private float alpha = 1f;
-    private long hudScanMs;
-    private int hudScanW, hudScanH;
-    private boolean hudScanned;
+    private int[] leftHudParts, lastLeftHudParts;
 
     WarriorsCompanionDraw() {
         glyphNavPaint.setColorFilter(new PorterDuffColorFilter(COL_GLYPH_NAV, PorterDuff.Mode.SRC_IN));
@@ -56,9 +58,15 @@ final class WarriorsCompanionDraw {
     boolean drawAll(
         Canvas c, WarriorsCompanionModel m, Bitmap backdrop, Bitmap filter, Bitmap glyph,
         Bitmap borderFrieze, Bitmap borderEdge, Bitmap borderSide,
-        Bitmap minimap, Bitmap objective, Bitmap leftHud, int w, int h, long nowMs) {
+        Bitmap minimap, Bitmap alert, boolean alertTop, Bitmap objective, Bitmap leftHud, int[] leftHudParts, Bitmap pickup, Bitmap currency, Bitmap[] fly, int w, int h, long nowMs) {
         c.drawColor(0xFF000000);
         if (w <= 0 || h <= 0) return false;
+        mapAlert = minimap == null ? null : alert;
+        mapAlertTop = alertTop;
+        this.pickup = pickup;
+        this.currency = currency;
+        this.fly = fly;
+        this.leftHudParts = leftHudParts;
         syncBackdropShader(backdrop);
         boolean moving = stepScene(m, minimap, objective, leftHud, nowMs);
         float sc = Math.min(w / LOGIC_W, h / LOGIC_H);
@@ -94,34 +102,13 @@ final class WarriorsCompanionDraw {
         if (mapIn) lastMinimap = minimap;
         if (hudIn) lastLeftHud = leftHud;
         if (objIn) lastObjective = objective;
-        if (hudIn) scanLeftHud(leftHud, now);
+        if (hudIn && leftHudParts != null) { lastLeftHudParts = leftHudParts; scene.ingestHud(leftHudParts, now); }
         boolean moving = scene.step(now, m.activeTab(), m.dimmed(), mapIn, hudIn,
                 objIn, objIn ? objective.getWidth() : 0, objIn ? objective.getHeight() : 0);
         if (scene.map.hidden(now)) lastMinimap = null;
-        if (!hudIn && scene.hudAlpha(now) <= 0f) { lastLeftHud = null; hudScanned = false; }
+        if (!hudIn && scene.hudAlpha(now) <= 0f) { lastLeftHud = null; lastLeftHudParts = null; }
         if (scene.obj.hidden(now)) lastObjective = null;
         return moving;
-    }
-
-    /**
-     * Content clusters of the left-HUD bitmap: one sampled row at a time into a preallocated buffer, at most
-     * every RESCAN_MS (or at once when the bitmap size changes); the layout holds them steady in between.
-     */
-    private void scanLeftHud(Bitmap b, long now) {
-        int w = b.getWidth(), h = b.getHeight();
-        long since = now - hudScanMs;
-        boolean due = !hudScanned || w != hudScanW || h != hudScanH
-                || since >= WarriorsCompanionLayout.RESCAN_MS || since < 0L;
-        if (!due || w <= 0 || h <= 0 || w > hudRow.length) return;
-        hudScanned = true; hudScanMs = now; hudScanW = w; hudScanH = h;
-        WarriorsCompanionLayout.ClusterScan s = scene.hudScan();
-        s.begin(w, h);
-        for (int i = 0; i < s.rowCount(); i++) {
-            b.getPixels(hudRow, 0, w, 0, s.rowY(i), w, 1);
-            s.row(i, hudRow, 0);
-        }
-        s.finish();
-        scene.ingestHud(now);
     }
 
     private void syncBackdropShader(Bitmap backdrop) {
@@ -213,6 +200,92 @@ final class WarriorsCompanionDraw {
         drawLiveLeftHud(c, now);
         drawLiveMinimap(c, now);
         drawLiveObjective(c, now);
+        drawLivePickup(c, now);
+        drawLiveFly(c, now);
+    }
+
+    /**
+     * Flight panels and the dialogue pill, placed around the visible HUD: the key guide in the bottom-right corner,
+     * gear levels top right, weapons below the column, and the dialogue pill centred above the bottom-edge panels.
+     */
+    private void drawLiveFly(Canvas c, long now) {
+        nObstacles = 0;
+        for (WarriorsCompanionLayout.Slot s : scene.hudParts) addObstacle(s, now);
+        addObstacle(scene.obj, now);
+        addObstacle(scene.map, now);
+        drawKeys(c, now);
+        if (keysOn && nObstacles < WarriorsCompanionLayout.MAX_OBSTACLES) {
+            System.arraycopy(keysRect, 0, obstacles, nObstacles++ * 4, 4);
+        }
+        float top = WarriorsCompanionLayout.HEADER_B + 8f, bottom = WarriorsCompanionLayout.HUD_BOTTOM;
+        float min = WarriorsCompanionLayout.BAND_MIN_SCALE;
+        drawFly(c, WarriorsCompanionLayout.FLY_GEAR, 1.2f, min, top, bottom, false, WarriorsCompanionLayout.BAND_ALIGN_RIGHT);
+        drawFly(c, WarriorsCompanionLayout.FLY_WEAPONS, 1.0f, WarriorsCompanionLayout.WEAPONS_MIN_SCALE,
+                top, bottom, false, WarriorsCompanionLayout.BAND_ALIGN_CENTER);
+        drawTalk(c, now, top);
+    }
+
+    private final float[] pinned = new float[4 * 4];
+    private final float[] keysRect = new float[4];
+    private boolean keysOn;
+
+    /** The flight key guide in the bottom-right corner, right of the KO counter when it is shown. */
+    private void drawKeys(Canvas c, long now) {
+        keysOn = false;
+        int k = WarriorsCompanionLayout.FLY_KEYS;
+        Bitmap b = fly == null || k >= fly.length ? null : fly[k];
+        if (b == null || b.isRecycled()) return;
+        WarriorsCompanionLayout.Slot ko = scene.hudParts[WarriorsCompanionLayout.FAM_KO];
+        float minLeft = ko.alpha(now) > VIS_EPS ? ko.right(now) + WarriorsCompanionLayout.GAP : WarriorsCompanionLayout.HUD_LEFT;
+        if (!WarriorsCompanionLayout.cornerSlot(b.getWidth(), b.getHeight(), 1.2f, minLeft, keysRect)) return;
+        keysOn = true;
+        dstF.set(keysRect[0], keysRect[1], keysRect[2], keysRect[3]);
+        drawImage(c, b, alpha);
+    }
+
+    private static final int[] PINNED_FAMILIES = {WarriorsCompanionLayout.FAM_BUTTONS, WarriorsCompanionLayout.FAM_KO};
+
+    /** The main dialogue pill: centred at full size just above the bottom-edge clusters, drawn over anything else. */
+    private void drawTalk(Canvas c, long now, float top) {
+        if (fly == null) return;
+        int n = 0;
+        for (int f : PINNED_FAMILIES) {
+            WarriorsCompanionLayout.Slot s = scene.hudParts[f];
+            if (s.alpha(now) <= VIS_EPS) continue;
+            pinned[n * 4] = s.left(now); pinned[n * 4 + 1] = s.top(now); pinned[n * 4 + 2] = s.right(now); pinned[n * 4 + 3] = s.bottom(now);
+            n++;
+        }
+        if (keysOn) { System.arraycopy(keysRect, 0, pinned, n * 4, 4); n++; }
+        // A frame can contain two moving bubbles and a portrait strip together.
+        for (int k = WarriorsCompanionLayout.FLY_TALK; k <= WarriorsCompanionLayout.FLY_BALLOONS && k < fly.length; k++) {
+            Bitmap b = fly[k];
+            if (b == null || b.isRecycled()) continue;
+            if (!WarriorsCompanionLayout.talkSlot(b.getWidth(), b.getHeight(), 1.2f, top, pinned, n, band)) continue;
+            dstF.set(band[0], band[1], band[2], band[3]);
+            drawImage(c, b, alpha);
+            if (k == WarriorsCompanionLayout.FLY_TALK) System.arraycopy(band, 0, pinned, n++ * 4, 4);
+        }
+    }
+
+    private void addObstacle(WarriorsCompanionLayout.Slot s, long now) {
+        if (s.alpha(now) <= VIS_EPS || nObstacles >= WarriorsCompanionLayout.MAX_OBSTACLES) return;
+        int o = nObstacles++ * 4;
+        obstacles[o] = s.left(now); obstacles[o + 1] = s.top(now); obstacles[o + 2] = s.right(now); obstacles[o + 3] = s.bottom(now);
+    }
+
+    /** Draws flight stream k (over other panels when no free span exists); returns its bottom edge. */
+    private float drawFly(Canvas c, int k, float maxScale, float preferScale, float top, float bottom, boolean fromBottom, int align) {
+        Bitmap b = fly == null || k >= fly.length ? null : fly[k];
+        if (b == null || b.isRecycled()) return top;
+        if (!WarriorsCompanionLayout.placeBandOrOverlap(b.getWidth(), b.getHeight(), maxScale, preferScale, top, bottom, fromBottom, align,
+                obstacles, nObstacles, band)) return top;
+        dstF.set(band[0], band[1], band[2], band[3]);
+        drawImage(c, b, alpha);
+        if (nObstacles < WarriorsCompanionLayout.MAX_OBSTACLES) {
+            int o = nObstacles++ * 4;
+            obstacles[o] = band[0]; obstacles[o + 1] = band[1]; obstacles[o + 2] = band[2]; obstacles[o + 3] = band[3];
+        }
+        return band[3] + WarriorsCompanionLayout.BAND_PAD;
     }
 
     private void drawImage(Canvas c, Bitmap b, float a) {
@@ -233,21 +306,73 @@ final class WarriorsCompanionDraw {
     }
 
     /** Each visible content cluster of the left HUD, cropped to its held bounds, in its animated slot. */
+    /**
+     * Each left-HUD source family from its own atlas band. The slot was fitted to the family's held rect; this
+     * frame's rect sits inside it, so it is drawn at the same scale and offset within the slot.
+     */
     private void drawLiveLeftHud(Canvas c, long now) {
         Bitmap b = lastLeftHud;
-        if (b == null || b.isRecycled()) return;
+        if (b == null || b.isRecycled() || lastLeftHudParts == null) return;
         WarriorsCompanionLayout.ClusterHold h = scene.clusters;
         for (int i = 0; i < WarriorsCompanionLayout.MAX_CLUSTERS; i++) {
             WarriorsCompanionLayout.Slot s = scene.hudParts[i];
-            if (!h.live(i) && h.overlapsLive(i)) continue;
             float a = alpha * s.alpha(now);
-            if (a <= VIS_EPS) continue;
-            srcRect.set(Math.round(h.left(i)), Math.round(h.top(i)),
-                    Math.min(b.getWidth(), Math.round(h.right(i))), Math.min(b.getHeight(), Math.round(h.bottom(i))));
-            dstF.set(s.left(now), s.top(now), s.right(now), s.bottom(now));
+            if (a <= VIS_EPS || h.width(i) <= 0f || h.height(i) <= 0f) continue;
+            float cw = h.curRight(i) - h.curLeft(i), ch = h.curBottom(i) - h.curTop(i);
+            int at = h.atlasTop(i);
+            if (cw <= 0f || ch <= 0f || at < 0 || at >= b.getHeight()) continue;
+            srcRect.set(0, at, Math.min(b.getWidth(), Math.round(cw)), Math.min(b.getHeight(), at + Math.round(ch)));
+            float sx = (s.right(now) - s.left(now)) / h.width(i), sy = (s.bottom(now) - s.top(now)) / h.height(i);
+            float l = s.left(now) + (h.curLeft(i) - h.left(i)) * sx, t = s.top(now) + (h.curTop(i) - h.top(i)) * sy;
+            dstF.set(l, t, l + cw * sx, t + ch * sy);
             imgPaint.setAlpha(Math.round(255f * a));
             c.drawBitmap(b, srcRect, dstF, imgPaint);
             imgPaint.setAlpha(255);
+        }
+    }
+
+    private void drawLivePickup(Canvas c, long now) {
+        Bitmap items = pickup != null && !pickup.isRecycled() ? pickup : null;
+        Bitmap wallet = currency != null && !currency.isRecycled() ? currency : null;
+        if (items == null && wallet == null) return;
+        int width = Math.max(items == null ? 0 : items.getWidth(), wallet == null ? 0 : wallet.getWidth());
+        int height = (items == null ? 0 : items.getHeight()) + (wallet == null ? 0 : wallet.getHeight());
+        int gap = items != null && wallet != null ? 8 : 0;
+        height += gap;
+        float left = WarriorsCompanionLayout.HUD_LEFT;
+        float columnRight = WarriorsCompanionLayout.hudColumnRight();
+        float bestScale = 0f, bestY = 0f;
+        int parts = scene.hudParts.length;
+        // Try the top of the column and the space immediately below each visible panel.
+        for (int i = -1; i <= parts + 1; i++) {
+            WarriorsCompanionLayout.Slot after = i < 0 ? null
+                    : i < parts ? scene.hudParts[i] : i == parts ? scene.obj : scene.map;
+            if (after != null && after.alpha(now) <= VIS_EPS) continue;
+            float y = after == null ? WarriorsCompanionLayout.HUD_TOP : after.bottom(now) + 12f;
+            float room = WarriorsCompanionLayout.HUD_BOTTOM - y;
+            float scale = Math.min(1.2f, Math.min((columnRight - left) / width, room / height));
+            for (int j = 0; j <= parts + 1 && scale > bestScale; j++) {
+                WarriorsCompanionLayout.Slot obstacle = j < parts ? scene.hudParts[j]
+                        : j == parts ? scene.obj : scene.map;
+                if (obstacle.alpha(now) <= VIS_EPS || obstacle.bottom(now) + 8f <= y) continue;
+                float fitAbove = (obstacle.top(now) - y - 8f) / height;
+                float fitBeside = (obstacle.left(now) - left - 8f) / width;
+                scale = Math.min(scale, Math.max(fitAbove, fitBeside));
+            }
+            if (scale > bestScale) {
+                bestScale = scale;
+                bestY = y;
+            }
+        }
+        if (bestScale <= 0f) return;
+        if (items != null) {
+            dstF.set(left, bestY, left + items.getWidth() * bestScale, bestY + items.getHeight() * bestScale);
+            drawImage(c, items, alpha);
+            bestY += (items.getHeight() + gap) * bestScale;
+        }
+        if (wallet != null) {
+            dstF.set(left, bestY, left + wallet.getWidth() * bestScale, bestY + wallet.getHeight() * bestScale);
+            drawImage(c, wallet, alpha);
         }
     }
 
@@ -276,6 +401,14 @@ final class WarriorsCompanionDraw {
         p.setStrokeWidth(WarriorsCompanionLayout.MAP_RING);
         p.setColor(fade(WarriorsCompanionLayout.MAP_RING_COLOR, a));
         c.drawCircle(cx, cy, rad, p);
+        // The callout has its own alpha and sits outside the map clip.
+        if (mapAlert != null && !mapAlert.isRecycled()) {
+            float width = Math.min(rad * 1.12f, mapAlert.getWidth() * 1.35f);
+            float height = width * mapAlert.getHeight() / mapAlert.getWidth();
+            float y = mapAlertTop ? t : bt - height;
+            dstF.set(l, y, l + width, y + height);
+            drawImage(c, mapAlert, a);
+        }
     }
 
     private void drawStatusTab(Canvas c, WarriorsCompanionModel m) {

@@ -22,7 +22,6 @@ CLOS_NAMES = (
     'Pack.java',
     'DumpLayout.java',
     'BuildCheck.java',
-    'RomfsCheck.java',
     'Profile.java',
     'ShaderLibs.java',
     'PickedPath.java',
@@ -156,7 +155,7 @@ typedef struct { uint32_t sType; VkImage image; uint32_t viewType; VkFormat form
 typedef struct { uint32_t sType, srcAccessMask, dstAccessMask, oldLayout, newLayout, srcQueueFamilyIndex, dstQueueFamilyIndex; VkImage image; VkImageSubresourceRange subresourceRange; } VkImageMemoryBarrier;
 typedef struct { uint32_t sType, srcAccessMask, dstAccessMask, srcQueueFamilyIndex, dstQueueFamilyIndex; VkBuffer buffer; uint64_t offset, size; } VkBufferMemoryBarrier;
 typedef struct { uint32_t sType, srcAccessMask, dstAccessMask; } VkMemoryBarrier;
-typedef struct { uint64_t bufferOffset; VkImageSubresourceLayers imageSubresource; VkOffset3D imageOffset; VkExtent3D imageExtent; } VkBufferImageCopy;
+typedef struct { uint64_t bufferOffset; uint32_t bufferRowLength, bufferImageHeight; VkImageSubresourceLayers imageSubresource; VkOffset3D imageOffset; VkExtent3D imageExtent; } VkBufferImageCopy;
 typedef struct { VkImageSubresourceLayers srcSubresource; VkOffset3D srcOffsets[2]; VkImageSubresourceLayers dstSubresource; VkOffset3D dstOffsets[2]; } VkImageBlit;
 typedef struct { uint32_t optimalTilingFeatures; } VkFormatProperties;
 typedef struct { uint32_t sType; VkImageView imageView; uint32_t imageLayout, loadOp, storeOp; } VkRenderingAttachmentInfo;
@@ -198,7 +197,11 @@ static void stub_clr(VkCommandBuffer c, VkImage i, uint32_t l, const VkClearColo
 static void stub_br(VkCommandBuffer c, const VkRenderingInfo *ri) { (void)c; (void)ri; }
 static void stub_er(VkCommandBuffer c) { (void)c; }
 static int g_ncib;   /* image-to-buffer copies: one per staged stream */
-static void stub_cib(VkCommandBuffer c, VkImage i, uint32_t l, VkBuffer b, uint32_t n, const VkBufferImageCopy *r) { (void)c; (void)i; (void)l; (void)b; (void)n; (void)r; g_ncib++; }
+static uint32_t g_cib_n; static VkBufferImageCopy g_cib_r[8];
+static void stub_cib(VkCommandBuffer c, VkImage i, uint32_t l, VkBuffer b, uint32_t n, const VkBufferImageCopy *r) {
+    (void)c; (void)i; (void)l; (void)b; g_ncib++; g_cib_n = n;
+    for (uint32_t k = 0; k < n && k < 8u; k++) g_cib_r[k] = r[k];
+}
 static void stub_bi(VkCommandBuffer c, VkImage s, uint32_t sl, VkImage d, uint32_t dl, uint32_t n, const VkImageBlit *r, VkFilter f) { (void)c; (void)s; (void)sl; (void)d; (void)dl; (void)n; (void)r; (void)f; }
 
 static struct {
@@ -237,7 +240,8 @@ static void vka_barrier(VkCommandBuffer c) { (void)c; }
 uint64_t vka_frame(void) { return g_f; }
 uint64_t vka_done(void) { return g_f; }
 uint64_t vka_fence_queued(void) { return g_f; }
-int vka_origin_ll(void) { return 0; }
+static int g_test_origin_ll;
+int vka_origin_ll(void) { return g_test_origin_ll; }
 int vka_cpu_read(uint64_t addr, void *out, size_t n) {
     if (!addr || !out || !n) return 0;
     memcpy(out, (const void *)(uintptr_t)addr, n);
@@ -246,7 +250,11 @@ int vka_cpu_read(uint64_t addr, void *out, size_t n) {
 
 #define VLOG(...) ((void)0)
 #define VKA_ENV(key, def) (def)
-int dm_ktgl_tag_get(uint64_t ubo, uint64_t *chunk, uint32_t *off, uint32_t *len) { (void)ubo; (void)chunk; (void)off; (void)len; return 0; }
+static int chunk_reads;
+int dm_ktgl_tag_get(uint64_t ubo, uint64_t *chunk, uint32_t *off, uint32_t *len) { ++chunk_reads; (void)ubo; (void)chunk; (void)off; (void)len; return 0; }
+static int g_fgui_on, g_fgui_snaps; static uint32_t g_fgui_w, g_fgui_h;
+int vka_fgui_wanted(void) { return g_fgui_on; }
+void vka_fgui_snap(VkCommandBuffer cb, const vka_img *src, uint32_t w, uint32_t h) { (void)cb; (void)src; g_fgui_snaps++; g_fgui_w = w; g_fgui_h = h; }
 #include "vka_minimap.h"
 
 typedef struct { float x, y, z, idx; } vtx_idx_pos;
@@ -304,364 +312,10 @@ static void test_proj_decode(void) {
     assert(mn[0] >= 958.f && mx[0] <= 1210.f);
 }
 
-static void run_obj_frame(
-    const float fb_ortho[64], const vtx_idx_pos q_bar[18], const vtx_idx_pos q_txt[180],
-    const vtx_idx_pos q_ic[12], int icon_draws, const vtx_idx_pos q_sub[18], const vtx_idx_pos q_subt[180]) {
-    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
-    vka_minimap_trace_blend(1u, 6u, 0u, 1u, 6u, 0u);
-    vka_minimap_trace_draw(1ull, 2ull, &im, 1);   /* off by default: logs nothing, changes nothing */
-    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
-    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM,
-        (VkRect2D){{0, 0}, {1920u, 1080u}}, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-
-    vka_dstate ds_bar = make_dstate((void *)q_bar, (void *)fb_ortho, 256u, NULL, 0u);
-    vka_minimap_select_target(1ull, &ds_bar, 3u, &(p_draw){0, 0, 18, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-    assert(g_vka_mm.cur_hud == 1 && g_vka_mm.pass_obj_pill == 1);
-
-    vka_dstate ds_txt = make_dstate((void *)q_txt, (void *)fb_ortho, 256u, NULL, 0u);
-    vka_minimap_select_target(1ull, &ds_txt, 3u, &(p_draw){0, 0, 174, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-    assert(g_vka_mm.cur_hud == 1 && g_vka_mm.pass_obj_text == 1);
-
-    vka_dstate ds_ic = make_dstate((void *)q_ic, (void *)fb_ortho, 256u, NULL, 0u);
-    for (int i = 0; i < icon_draws; i++) {
-        vka_minimap_select_target(1ull, &ds_ic, 3u, &(p_draw){0, i * 6, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-        assert(g_vka_mm.cur_hud == 1);
-    }
-
-    vka_dstate ds_sub = make_dstate((void *)q_sub, (void *)fb_ortho, 256u, NULL, 0u);
-    vka_minimap_select_target(1ull, &ds_sub, 3u, &(p_draw){0, 0, 18, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-    assert(g_vka_mm.cur_hud == 0 && g_vka_mm.pass_dialog == 1);
-
-    vka_dstate ds_subt = make_dstate((void *)q_subt, (void *)fb_ortho, 256u, NULL, 0u);
-    vka_minimap_select_target(1ull, &ds_subt, 3u, &(p_draw){0, 0, 180, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-    assert(g_vka_mm.cur_hud == 0);
-
-    vka_minimap_pass_end(1ull, &im);
-    assert(g_vka_mm.saw_obj_frame == 1);
-}
-
-static void test_pass_462636(void) {
-    float fb_ortho[64]; memset(fb_ortho, 0, sizeof fb_ortho);
-    fb_ortho[8 + 0] = 2.f / 1920.f; fb_ortho[8 + 5] = -2.f / 1080.f; fb_ortho[8 + 10] = 1.f;
-    fb_ortho[8 + 12] = -1.f; fb_ortho[8 + 13] = 1.f; fb_ortho[8 + 15] = 1.f;
-    init_id_m34(&fb_ortho[24]);
-
-    vtx_idx_pos q_bar[18], q_txt[180], q_ic[12], q_sub[18], q_subt[180];
-    make_quad_vtx(&q_bar[0], 1420.f, 468.f, 1920.f, 524.f, 0.f, 0.f);
-    make_quad_vtx(&q_bar[6], 1440.f, 472.f, 1920.f, 520.f, 0.f, 0.f);
-    make_quad_vtx(&q_bar[12], 1460.f, 476.f, 1920.f, 516.f, 0.f, 0.f);
-    for (int q = 0; q < 180; q += 6) {
-        make_quad_vtx(&q_txt[q], 1493.f, 478.f, 1781.f, 514.f, 0.f, 0.f);
-        make_quad_vtx(&q_subt[q], 759.f, 846.f, 1161.f, 894.f, 0.f, 0.f);
-    }
-    make_quad_vtx(&q_ic[0], 1443.f, 476.f, 1483.f, 516.f, 0.f, 0.f);
-    make_quad_vtx(&q_ic[6], 1383.f, 416.f, 1543.f, 576.f, 0.f, 0.f);
-    for (int q = 0; q < 18; q += 6) make_quad_vtx(&q_sub[q], 620.f, 840.f, 1300.f, 900.f, 0.f, 0.f);
-
-    nxhost_companion_minimap_enable(1);
-    assert(!vka_minimap_in_hud_pass());
-    (void)&vka_minimap_bind_main;
-    (void)&vka_minimap_note_fs_tex;
-    (void)&vka_minimap_pass_abort;
-
-    g_f = 10; run_obj_frame(fb_ortho, q_bar, q_txt, q_ic, 1, q_sub, q_subt);
-    vka_mm_rect r1 = g_vka_mm.hit_obj;
-    assert(r1.x <= 1380 && r1.x + (int32_t)r1.w >= 1916);
-    assert(r1.y <= 410 && r1.y + (int32_t)r1.h >= 580);
-    vka_minimap_present();
-
-    g_f = 12; run_obj_frame(fb_ortho, q_bar, q_txt, q_ic, 2, q_sub, q_subt);
-    vka_mm_rect r2 = g_vka_mm.hit_obj;
-    assert(r1.x == r2.x && r1.y == r2.y && r1.w == r2.w && r1.h == r2.h);
-    vka_minimap_present();
-
-    g_f = 14; run_obj_frame(fb_ortho, q_bar, q_txt, q_ic, 0, q_sub, q_subt);
-    vka_mm_rect r3 = g_vka_mm.hit_obj;
-    assert(r1.x == r3.x && r1.y == r3.y && r1.w == r3.w && r1.h == r3.h);
-
-    /* A frame's HUD is recorded over several render passes: each pass end must stage the stream again,
-       so the copy that is read back is the one taken after the frame's last HUD draw. */
-    g_f++; vka_minimap_present();
-    for (int i = 0; i < 4 && (atomic_load(&g_vka_mm.obj.pending_valid) || (g_vka_mm.frame_counter & 1u)); i++) { g_f++; vka_minimap_present(); }
-    assert(!atomic_load(&g_vka_mm.obj.pending_valid) && !(g_vka_mm.frame_counter & 1u));
-    g_f += 2;
-    int c0 = g_ncib;
-    run_obj_frame(fb_ortho, q_bar, q_txt, q_ic, 1, q_sub, q_subt);
-    int c1 = g_ncib;
-    run_obj_frame(fb_ortho, q_bar, q_txt, q_ic, 1, q_sub, q_subt);   /* a second HUD pass of the same frame */
-    int c2 = g_ncib;
-    assert(c1 - c0 >= 1);
-    assert(c2 - c1 == c1 - c0);
-}
-
-static void test_speech_popup_stays(void) {
-    float fb_ortho[64]; memset(fb_ortho, 0, sizeof fb_ortho);
-    fb_ortho[8 + 0] = 2.f / 1920.f; fb_ortho[8 + 5] = -2.f / 1080.f; fb_ortho[8 + 10] = 1.f;
-    fb_ortho[8 + 12] = -1.f; fb_ortho[8 + 13] = 1.f; fb_ortho[8 + 15] = 1.f;
-    init_id_m34(&fb_ortho[24]);
-    vtx_idx_pos q_panel[6], q_face[6], q_heart[6];
-    make_quad_vtx(q_panel, 0.f, 902.f, 980.f, 1062.f, 0.f, 0.f);    /* the pop-up's backing, measured on AoI */
-    make_quad_vtx(q_face, 6.f, 842.f, 206.f, 1062.f, 0.f, 0.f);     /* its portrait */
-    make_quad_vtx(q_heart, 50.f, 25.f, 94.f, 69.f, 0.f, 0.f);       /* a heart: left HUD */
-    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
-    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
-    vka_dstate ds_panel = make_dstate((void *)q_panel, (void *)fb_ortho, 256u, NULL, 0u);
-    vka_dstate ds_face = make_dstate((void *)q_face, (void *)fb_ortho, 256u, NULL, 0u);
-    vka_dstate ds_heart = make_dstate((void *)q_heart, (void *)fb_ortho, 256u, NULL, 0u);
-    for (int with_panel = 0; with_panel < 2; with_panel++) {
-        g_f += 2;
-        vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM,
-            (VkRect2D){{0, 0}, {1920u, 1080u}}, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-        vka_minimap_select_target(1ull, &ds_heart, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-        assert(g_vka_mm.cur_hud == 1);
-        if (with_panel) {
-            vka_minimap_select_target(1ull, &ds_panel, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-            assert(g_vka_mm.cur_hud == 0);
-        }
-        vka_minimap_select_target(1ull, &ds_face, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-        assert(g_vka_mm.cur_hud == (with_panel ? 0 : 1));
-        vka_minimap_select_target(1ull, &ds_heart, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-        assert(g_vka_mm.cur_hud == 1);
-        vka_minimap_pass_end(1ull, &im);
-        vka_minimap_present();
-    }
-}
-
-static void test_menu_dim_stops_capture(void) {
-    float fb_ortho[64]; memset(fb_ortho, 0, sizeof fb_ortho);
-    fb_ortho[8 + 0] = 2.f / 1920.f; fb_ortho[8 + 5] = -2.f / 1080.f; fb_ortho[8 + 10] = 1.f;
-    fb_ortho[8 + 12] = -1.f; fb_ortho[8 + 13] = 1.f; fb_ortho[8 + 15] = 1.f;
-    init_id_m34(&fb_ortho[24]);
-    vtx_idx_pos q_dim[6], q_heart[6];
-    make_quad_vtx(q_dim, 0.f, 0.f, 1920.f, 1080.f, 0.f, 0.f);
-    make_quad_vtx(q_heart, 50.f, 25.f, 94.f, 69.f, 0.f, 0.f);
-    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
-    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
-    vka_dstate ds_dim = make_dstate((void *)q_dim, (void *)fb_ortho, 256u, NULL, 0u);
-    vka_dstate ds_heart = make_dstate((void *)q_heart, (void *)fb_ortho, 256u, NULL, 0u);
-    VkRect2D area = {{0, 0}, {1920u, 1080u}};
-    g_f += 2;
-    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-    vka_minimap_select_target(1ull, &ds_heart, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-    assert(g_vka_mm.cur_hud == 1);                      /* the HUD frame before the menu opens */
-    vka_minimap_pass_end(1ull, &im);
-    vka_minimap_present();
-    g_f += 2;
-    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-    vka_minimap_select_target(1ull, &ds_dim, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-    vka_minimap_select_target(1ull, &ds_heart, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-    assert(g_vka_mm.cur_hud == 0);                      /* after the dim layer: stays on the main target */
-    vka_minimap_pass_end(1ull, &im);
-    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-    vka_minimap_select_target(1ull, &ds_heart, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-    assert(g_vka_mm.cur_hud == 0);                      /* and in a later pass of the same frame */
-    vka_minimap_pass_end(1ull, &im);
-    vka_minimap_present();
-    g_f += 2;
-    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-    vka_minimap_select_target(1ull, &ds_heart, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-    assert(g_vka_mm.cur_hud == 1);                      /* menu closed: captured again */
-    vka_minimap_pass_end(1ull, &im);
-    vka_minimap_present();
-}
-
-static void test_minimap_group_closes(void) {
-    float fb_ortho[64]; memset(fb_ortho, 0, sizeof fb_ortho);
-    fb_ortho[8 + 0] = 2.f / 1920.f; fb_ortho[8 + 5] = -2.f / 1080.f; fb_ortho[8 + 10] = 1.f;
-    fb_ortho[8 + 12] = -1.f; fb_ortho[8 + 13] = 1.f; fb_ortho[8 + 15] = 1.f;
-    init_id_m34(&fb_ortho[24]);
-    vtx_idx_pos q_mask[6], q_icon[6], q_else[6], q_bubble[6], q_layer[6];
-    make_quad_vtx(q_layer, 686.f, -156.f, 2734.f, 1892.f, 0.f, 0.f);   /* a map layer wider than the screen, centred on the minimap (measured) */
-    make_quad_vtx(q_mask, 1540.f, 698.f, 1880.f, 1038.f, 0.f, 0.f);    /* the minimap's stencil mask, measured on AoI */
-    make_quad_vtx(q_icon, 1707.f, 741.f, 1779.f, 813.f, 0.f, 0.f);     /* its player marker */
-    make_quad_vtx(q_else, 900.f, 500.f, 1000.f, 560.f, 0.f, 0.f);      /* some other widget, mid screen */
-    make_quad_vtx(q_bubble, 1600.f, 760.f, 1680.f, 820.f, 0.f, 0.f);   /* a bubble over a character standing in that corner */
-    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
-    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
-    vka_dstate ds_mask = make_dstate((void *)q_mask, (void *)fb_ortho, 256u, NULL, 0u);
-    vka_dstate ds_icon = make_dstate((void *)q_icon, (void *)fb_ortho, 256u, NULL, 0u);
-    vka_dstate ds_else = make_dstate((void *)q_else, (void *)fb_ortho, 256u, NULL, 0u);
-    vka_dstate ds_bubble = make_dstate((void *)q_bubble, (void *)fb_ortho, 256u, NULL, 0u);
-    vka_dstate ds_layer = make_dstate((void *)q_layer, (void *)fb_ortho, 256u, NULL, 0u);
-    g_f += 2;
-    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM,
-        (VkRect2D){{0, 0}, {1920u, 1080u}}, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-    vka_minimap_select_target(1ull, &ds_mask, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 1u, 0u, 0x0u, 1u);
-    assert(g_vka_mm.pass_mm_hit == 1);
-    vka_minimap_select_target(1ull, &ds_icon, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-    assert(g_vka_mm.cur_hud == 1);                      /* inside the box while the group is open */
-    vka_minimap_select_target(1ull, &ds_layer, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-    assert(g_vka_mm.cur_hud == 1);                      /* the wide map layer is the minimap's and does not close its group */
-    vka_minimap_select_target(1ull, &ds_icon, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-    assert(g_vka_mm.cur_hud == 1);                      /* so the markers drawn after it are still captured */
-    vka_minimap_select_target(1ull, &ds_else, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-    assert(g_vka_mm.cur_hud == 0);
-    vka_minimap_select_target(1ull, &ds_bubble, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-    assert(g_vka_mm.cur_hud == 0);                      /* inside the box after the group closed: stays on Display 0 */
-    vka_minimap_pass_end(1ull, &im);
-    vka_minimap_present();
-}
-
-static void test_world_marker_stays(void) {   /* runs right after test_pass_462636: the bar's icon column is learned */
-    float fb_ortho[64]; memset(fb_ortho, 0, sizeof fb_ortho);
-    fb_ortho[8 + 0] = 2.f / 1920.f; fb_ortho[8 + 5] = -2.f / 1080.f; fb_ortho[8 + 10] = 1.f;
-    fb_ortho[8 + 12] = -1.f; fb_ortho[8 + 13] = 1.f; fb_ortho[8 + 15] = 1.f;
-    init_id_m34(&fb_ortho[24]);
-    vtx_idx_pos q_marker[6], q_ring[12];
-    make_quad_vtx(q_marker, 951.f, 478.f, 1020.f, 547.f, 0.f, 0.f);    /* the marker over the 3D world, on the bar's row (measured) */
-    make_quad_vtx(&q_ring[0], 930.f, 457.f, 1041.f, 568.f, 0.f, 0.f);  /* its pulsing ring */
-    make_quad_vtx(&q_ring[6], 930.f, 457.f, 1041.f, 568.f, 0.f, 0.f);
-    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
-    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
-    vka_dstate ds_marker = make_dstate((void *)q_marker, (void *)fb_ortho, 256u, NULL, 0u);
-    vka_dstate ds_ring = make_dstate((void *)q_ring, (void *)fb_ortho, 256u, NULL, 0u);
-    vka_minimap_present();
-    assert(g_vka_mm.obj_ttl > 0u);
-    g_f += 2;
-    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM,
-        (VkRect2D){{0, 0}, {1920u, 1080u}}, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-    for (int i = 0; i < 3; i++) {
-        vka_minimap_select_target(1ull, &ds_marker, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-        assert(g_vka_mm.cur_hud == 0 && g_vka_mm.pass_obj_hit == 0);
-    }
-    vka_minimap_select_target(1ull, &ds_ring, 3u, &(p_draw){0, 0, 12, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-    assert(g_vka_mm.cur_hud == 0 && g_vka_mm.pass_obj_hit == 0);
-    vka_minimap_pass_end(1ull, &im);
-    vka_minimap_present();
-}
-
 static int sel_box_1080(float fb[64], vtx_idx_pos *q, int32_t cnt, uint32_t st, uint32_t bl) {
     vka_dstate ds = make_dstate((void *)q, (void *)fb, 256u, NULL, 0u);
     vka_minimap_select_target(1ull, &ds, 3u, &(p_draw){0, 0, cnt, 1, 0, 0}, NULL, 0, 0u, st, 0u, 0xfu, bl);
     return g_vka_mm.cur_hud;
-}
-
-static void test_terrain_backing_and_camp_bubbles(void) {
-    float fb[64]; memset(fb, 0, sizeof fb);
-    fb[8 + 0] = 2.f / 1920.f; fb[8 + 5] = -2.f / 1080.f; fb[8 + 10] = 1.f;
-    fb[8 + 12] = -1.f; fb[8 + 13] = 1.f; fb[8 + 15] = 1.f;
-    init_id_m34(&fb[24]);
-    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
-    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
-    VkRect2D area = {{0, 0}, {1920u, 1080u}};
-    vtx_idx_pos qm[6], q2048[6], qcamp[18], qh[6], qcb[6], qko[6], qtrv[84];
-    make_quad_vtx(qm, 1540.f, 698.f, 1880.f, 1038.f, 0.f, 0.f);
-    make_quad_vtx(q2048, 686.f, -156.f, 2734.f, 1892.f, 0.f, 0.f);
-    for (int i = 0; i < 18; i += 6) make_quad_vtx(&qcamp[i], 35.f, 284.f, 270.f, 307.f, 0.f, 0.f);
-    make_quad_vtx(qh, 50.f, 25.f, 94.f, 69.f, 0.f, 0.f);
-    make_quad_vtx(qcb, 0.f, 553.f, 514.f, 683.f, 0.f, 0.f);
-    make_quad_vtx(qko, -44.f, 995.f, 504.f, 1047.f, 0.f, 0.f);
-    for (int i = 0; i < 84; i += 6) make_quad_vtx(&qtrv[i], 157.f, 347.f, 310.f, 376.f, 0.f, 0.f);
-    for (int k = 0; k < 4; k++) { g_f += 2; vka_minimap_present(); }
-    assert(g_vka_mm.lhud_ttl == 0u);
-    g_f += 2;
-    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-    vka_dstate dsm = make_dstate((void *)qm, (void *)fb, 256u, NULL, 0u);
-    vka_minimap_select_target(1ull, &dsm, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 1u, 0u, 0u, 1u);
-    assert(sel_box_1080(fb, q2048, 6, 0u, 1u) == 1);
-    assert(sel_box_1080(fb, qcamp, 18, 0u, 1u) == 0);   /* camp exploration without top HUD stays off leftHud */
-    assert(sel_box_1080(fb, qh, 6, 0u, 1u) == 1);
-    assert(sel_box_1080(fb, qcb, 6, 0u, 1u) == 1);      /* combo backing panel */
-    assert(sel_box_1080(fb, qko, 6, 0u, 1u) == 1);      /* left-bleed KO backing panel */
-    assert(sel_box_1080(fb, qtrv, 84, 0u, 1u) == 0);    /* battle overhead "Travel safely." stays on top */
-    vka_minimap_pass_end(1ull, &im);
-    vka_minimap_present();
-}
-
-static void test_allies_menu_stays(void) {
-    float fb[64]; memset(fb, 0, sizeof fb);
-    fb[8 + 0] = 2.f / 1920.f; fb[8 + 5] = -2.f / 1080.f; fb[8 + 10] = 1.f;
-    fb[8 + 12] = -1.f; fb[8 + 13] = 1.f; fb[8 + 15] = 1.f;
-    init_id_m34(&fb[24]);
-    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
-    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
-    VkRect2D area = {{0, 0}, {1920u, 1080u}};
-    vtx_idx_pos q_bar[18], q_txt[180], q_ic[12], q_sub[18], q_subt[180];
-    make_quad_vtx(&q_bar[0], 1420.f, 468.f, 1920.f, 524.f, 0.f, 0.f);
-    make_quad_vtx(&q_bar[6], 1440.f, 472.f, 1920.f, 520.f, 0.f, 0.f);
-    make_quad_vtx(&q_bar[12], 1460.f, 476.f, 1920.f, 516.f, 0.f, 0.f);
-    for (int q = 0; q < 180; q += 6) {
-        make_quad_vtx(&q_txt[q], 1493.f, 478.f, 1781.f, 514.f, 0.f, 0.f);
-        make_quad_vtx(&q_subt[q], 759.f, 846.f, 1161.f, 894.f, 0.f, 0.f);
-    }
-    make_quad_vtx(&q_ic[0], 1443.f, 476.f, 1483.f, 516.f, 0.f, 0.f);
-    make_quad_vtx(&q_ic[6], 1383.f, 416.f, 1543.f, 576.f, 0.f, 0.f);
-    for (int q = 0; q < 18; q += 6) make_quad_vtx(&q_sub[q], 620.f, 840.f, 1300.f, 900.f, 0.f, 0.f);
-    g_f += 2; run_obj_frame(fb, q_bar, q_txt, q_ic, 1, q_sub, q_subt);
-    vka_minimap_present();
-    assert(g_vka_mm.obj_ttl > 0u);
-    g_vka_mm.mm_ttl = VKA_MM_TTL; g_vka_mm.mm.ready_w = 340u; g_vka_mm.mm.ready_h = 340u;
-    int32_t mm_meta[5] = {0};
-    assert(nxhost_companion_minimap(NULL, 0, mm_meta) == 0 && mm_meta[0] == 340 && mm_meta[1] == 340);
-    vtx_idx_pos q_c1[6], q_z[30], q_lv[18], q_ex[18], q_h[6], q_c2[6], q_bl[84], q_ft[6], q_hd[6];
-    make_quad_vtx(q_c1, 1062.f, 241.f, 1920.f, 457.f, 0.f, 0.f);
-    for (int i = 0; i < 30; i += 6) make_quad_vtx(&q_z[i], 1092.f, 242.f, 1191.f, 291.f, 0.f, 0.f);
-    for (int i = 0; i < 18; i += 6) {
-        make_quad_vtx(&q_lv[i], 1092.f, 298.f, 1136.f, 334.f, 0.f, 0.f);
-        make_quad_vtx(&q_ex[i], 1202.f, 299.f, 1253.f, 333.f, 0.f, 0.f);
-    }
-    make_quad_vtx(q_h, 1085.f, 335.f, 1129.f, 379.f, 0.f, 0.f);
-    make_quad_vtx(q_c2, 1062.f, 469.f, 1920.f, 685.f, 0.f, 0.f);
-    for (int i = 0; i < 84; i += 6) make_quad_vtx(&q_bl[i], 1298.f, 491.f, 1519.f, 546.f, 0.f, 0.f);
-    make_quad_vtx(q_ft, 0.f, 1012.f, 1920.f, 1080.f, 0.f, 0.f);
-    make_quad_vtx(q_hd, 0.f, 0.f, 1920.f, 68.f, 0.f, 0.f);
-    vtx_idx_pos q_zt[30], q_hi[6];
-    for (int i = 0; i < 30; i += 6) make_quad_vtx(&q_zt[i], 1493.f, 478.f, 1781.f, 514.f, 0.f, 0.f);
-    make_quad_vtx(q_hi, 1443.f, 476.f, 1483.f, 516.f, 0.f, 0.f);
-    for (int fr = 0; fr < 2; fr++) {
-        g_f += 2;
-        vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-        assert(sel_box_1080(fb, q_zt, 30, 0u, 1u) == 0 && sel_box_1080(fb, q_hi, 6, 0u, 1u) == 0);
-        assert(g_vka_mm.pass_obj_hit == 0);
-        assert(sel_box_1080(fb, q_c1, 6, 0u, 1u) == 0);
-        assert(sel_box_1080(fb, q_z, 30, 0u, 1u) == 0);
-        assert(sel_box_1080(fb, q_lv, 18, 0u, 1u) == 0);
-        assert(sel_box_1080(fb, q_ex, 18, 0u, 1u) == 0);
-        assert(sel_box_1080(fb, q_h, 6, 0u, 1u) == 0);
-        assert(sel_box_1080(fb, q_c2, 6, 0u, 1u) == 0);
-        assert(sel_box_1080(fb, q_bl, 84, 0u, 1u) == 0);
-        assert(sel_box_1080(fb, q_ft, 6, 0u, 1u) == 0);
-        assert(sel_box_1080(fb, q_hd, 6, 0u, 1u) == 0);
-        assert(g_vka_mm.pass_modal == 1 && g_vka_mm.obj_ttl == 0u && g_vka_mm.mm_ttl == 0u);
-        vka_minimap_pass_end(1ull, &im);
-        vka_minimap_present();
-    }
-    assert(nxhost_companion_minimap(NULL, 0, mm_meta) == 0 && mm_meta[0] == 0 && mm_meta[1] == 0);
-    g_vka_mm.mm.ready_w = 0u; g_vka_mm.mm.ready_h = 0u;
-}
-
-static void test_left_world_marker_stays(void) {
-    float fb[64]; memset(fb, 0, sizeof fb);
-    fb[8 + 0] = 2.f / 1920.f; fb[8 + 5] = -2.f / 1080.f; fb[8 + 10] = 1.f;
-    fb[8 + 12] = -1.f; fb[8 + 13] = 1.f; fb[8 + 15] = 1.f;
-    init_id_m34(&fb[24]);
-    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
-    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
-    VkRect2D area = {{0, 0}, {1920u, 1080u}};
-    vtx_idx_pos q_ht[6], q_ic[6], q_rg[12], q_ic2[6], q_rg2[12];
-    make_quad_vtx(q_ht, 50.f, 25.f, 94.f, 69.f, 0.f, 0.f);
-    make_quad_vtx(q_ic, 221.f, 341.f, 290.f, 410.f, 0.f, 0.f);
-    make_quad_vtx(&q_rg[0], 200.f, 320.f, 311.f, 431.f, 0.f, 0.f);
-    make_quad_vtx(&q_rg[6], 200.f, 320.f, 311.f, 431.f, 0.f, 0.f);
-    make_quad_vtx(q_ic2, 241.f, 341.f, 310.f, 410.f, 0.f, 0.f);
-    make_quad_vtx(&q_rg2[0], 220.f, 320.f, 331.f, 431.f, 0.f, 0.f);
-    make_quad_vtx(&q_rg2[6], 220.f, 320.f, 331.f, 431.f, 0.f, 0.f);
-    nxhost_companion_minimap_enable(0); nxhost_companion_minimap_enable(1);
-    g_f += 2;
-    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-    g_vka_mm.ring_tex = 77ull;                      /* learned from the bar or the minimap earlier in the session */
-    vka_minimap_note_draw_tex(5ull);
-    assert(sel_box_1080(fb, q_ht, 6, 0u, 1u) == 1);
-    vka_minimap_note_draw_tex(77ull);
-    assert(sel_box_1080(fb, q_rg, 12, 0u, 1u) == 0 && sel_box_1080(fb, q_ic, 6, 0u, 1u) == 0);
-    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
-    g_f += 2;
-    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-    vka_minimap_note_draw_tex(77ull);
-    for (int i = 0; i < 3; i++) assert(sel_box_1080(fb, q_ic2, 6, 0u, 1u) == 0);
-    assert(sel_box_1080(fb, q_rg2, 12, 0u, 1u) == 0);
-    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
-    g_vka_mm.ring_tex = 0ull;
 }
 
 static void test_stream_modes(void) {
@@ -725,17 +379,50 @@ static void test_late_centre_plate_keeps_staging(void) {
     nxhost_companion_minimap_enable(0); nxhost_companion_minimap_enable(1);
     g_f += 2;
     vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-    vka_minimap_note_draw_wid(0u);
+    vka_minimap_note_draw_wid(KTGL_WID_HEARTS);
     (void)sel_box_1080(fb, q_heart, 6, 0u, 1u);
     assert(g_vka_mm_tr.cls == 'l' && vka_minimap_on_hud_target());
-    (void)sel_box_1080(fb, q_plate, 6, 0u, 1u);            /* the plate itself stays on the first screen */
+    vka_minimap_note_draw_wid(KTGL_WID_NONE);
+    (void)sel_box_1080(fb, q_plate, 6, 0u, 1u);            /* the untagged plate itself stays on the first screen */
     assert(!vka_minimap_on_hud_target());
-    (void)sel_box_1080(fb, q_after, 6, 0u, 1u);            /* and what follows it in the pass is refused */
+    vka_minimap_note_draw_wid(KTGL_WID_HEARTS);
+    (void)sel_box_1080(fb, q_after, 6, 0u, 1u);            /* and tagged HUD that follows it in the pass is refused */
     assert(g_vka_mm_tr.cls == 'M' && !vka_minimap_on_hud_target());
     g_vka_mm.saw_lhud_frame = 0;
     vka_minimap_pass_end(1ull, &im);
     assert(g_vka_mm.saw_lhud_frame == 1);                  /* what was captured before the plate is still staged */
     vka_minimap_present();
+}
+
+static void test_escort_crop_stays_put_when_marker_pulses(void) {
+    g_vka_mm.pass_w = 1920u;
+    g_vka_mm.pass_h = 1080u;
+    g_vka_mm.escort_anchor_valid = 1;
+    g_vka_mm.escort_anchor_y = 583.f;
+    g_vka_mm.obj_bounds_init = 1;
+    g_vka_mm.obj_umin_x = 1436.f;
+    g_vka_mm.obj_umax_x = 1964.f;
+    g_vka_mm.obj_umin_y = 470.f;
+    g_vka_mm.obj_umax_y = 612.f;
+    vka_mm_fit_escort_rect();
+    vka_mm_rect first = g_vka_mm.hit_obj;
+    assert(first.w >= 590 && first.y <= 447 && first.y + (int)first.h >= 612);
+    g_vka_mm.obj_umin_y = 447.f;
+    g_vka_mm.obj_umin_x = 1413.f;
+    g_vka_mm.hit_obj = (vka_mm_rect){1413, 398, 504, 212};
+    vka_mm_fit_escort_rect();
+    assert(!memcmp(&first, &g_vka_mm.hit_obj, sizeof first));
+    g_test_origin_ll = 1;
+    g_vka_mm.escort_anchor_y = 497.f;
+    g_vka_mm.obj_umin_y = 468.f;
+    g_vka_mm.obj_umax_y = 633.f;
+    vka_mm_fit_escort_rect();
+    assert(g_vka_mm.hit_obj.y >= 1080 - first.y - (int)first.h - 1
+        && g_vka_mm.hit_obj.y <= 1080 - first.y - (int)first.h + 1);
+    g_test_origin_ll = 0;
+    g_vka_mm.escort_anchor_valid = 0;
+    g_vka_mm.hit_obj = (vka_mm_rect){0};
+    g_vka_mm.obj_bounds_init = 0;
 }
 
 static void test_wid_routing_and_stability(void) {
@@ -774,8 +461,45 @@ static void test_wid_routing_and_stability(void) {
     vka_minimap_note_draw_wid(KTGL_WID_COMBO);
     assert(sel_box_1080(fb, q_combo, 6, 0u, 1u) == 1 && vka_minimap_skip_draw() == 0);
     assert(g_vka_mm_tr.cls == 'l' && g_vka_mm_tr.wid == KTGL_WID_COMBO);
+    /* Untraced draws retain routing but do no diagnostic work. */
+    assert(!g_vka_mm_tr.on && !g_vka_mm_tr.valid);
+    vka_minimap_trace_draw(0, 0, NULL, 0);
+    assert(chunk_reads == 0);
+    g_vka_mm_tr.on = 1;
+    sel_box_1080(fb, q_combo, 6, 0u, 1u);
+    assert(g_vka_mm_tr.valid && g_vka_mm_tr.cnt == 6 && g_vka_mm_tr.hb);
+    vka_minimap_trace_draw(0, 0, NULL, 0);
+    assert(chunk_reads == 1 && !g_vka_mm_tr.valid);
+    g_vka_mm_tr.on = 0;
+    /* Battle dialogue has its own lower-screen stream; flight panels and their batteries share one. */
     vka_minimap_note_draw_wid(KTGL_WID_SPEECH);
-    assert(sel_box_1080(fb, q_speech, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == '-' && !vka_minimap_on_hud_target());
+    sel_box_1080(fb, q_speech, 6, 0u, 1u);
+    assert(g_vka_mm_tr.cls == 't' && vka_minimap_on_hud_target() && g_vka_mm.hit_fly[3].w == 880u);
+    /* Frame 5569 has two balloons in addition to the portrait strip. */
+    vtx_idx_pos bubble[6];
+    vka_minimap_note_draw_wid(KTGL_WID_BALLOON);
+    make_quad_vtx(bubble, 231.f, 636.f, 641.f, 687.f, 0.f, 0.f);
+    sel_box_1080(fb, bubble, 6, 0u, 1u);
+    assert(g_vka_mm_tr.cls == 't' && vka_minimap_on_hud_target());
+    make_quad_vtx(bubble, 1267.f, 524.f, 1509.f, 575.f, 0.f, 0.f);
+    sel_box_1080(fb, bubble, 6, 0u, 1u);
+    assert(vka_minimap_on_hud_target() && g_vka_mm.hit_fly[4].w >= 1278u && g_vka_mm.hit_fly[4].w <= 1280u);
+    assert(g_vka_mm.fly[4].mask_n == 2 && g_vka_mm.hit_fly[3].w == 880u);
+    assert(g_vka_mm.air_seen == 0 && g_vka_mm.air_prev == 0);
+    vtx_idx_pos q_batt[6];
+    make_quad_vtx(q_batt, 309.f, 723.f, 547.f, 771.f, 0.f, 0.f);   /* flight battery cells, measured */
+    vka_minimap_note_draw_wid(KTGL_WID_BATTERIES);
+    sel_box_1080(fb, q_batt, 6, 0u, 1u);
+    assert(g_vka_mm_tr.cls == 'l' && g_vka_mm.hit_fly[0].w == 0u);   /* ground batteries stay with the status family */
+    vka_minimap_note_draw_wid(KTGL_WID_AIR);
+    sel_box_1080(fb, q_speech, 6, 0u, 1u);
+    assert(g_vka_mm_tr.cls == 'a' && vka_minimap_on_hud_target() && g_vka_mm.air_seen == 1);
+    vka_minimap_note_draw_wid(KTGL_WID_BATTERIES);
+    sel_box_1080(fb, q_batt, 6, 0u, 1u);
+    assert(g_vka_mm_tr.cls == 'a' && g_vka_mm.hit_fly[0].w >= 880u);   /* in flight they follow the weapon panels */
+    vka_minimap_note_draw_wid(KTGL_WID_MENU);   /* back to the game target, as the speech draw used to leave it */
+    sel_box_1080(fb, q_speech, 6, 0u, 1u);
+    assert(!vka_minimap_on_hud_target());
     vka_minimap_note_draw_wid(KTGL_WID_MENU);
     assert(sel_box_1080(fb, q_heart_menu, 6, 0u, 1u) == 0);
     vka_minimap_note_draw_wid(KTGL_WID_WORLD_MARKER);
@@ -789,6 +513,44 @@ static void test_wid_routing_and_stability(void) {
     vka_minimap_note_draw_wid(KTGL_WID_MINIMAP);
     assert(sel_box_1080(fb, q_mm, 6, 0u, 1u) == 1);
     vka_mm_rect mm_r0 = g_vka_mm.hit_mm;
+    vtx_idx_pos label[6], line[6];
+    make_quad_vtx(label, 1242.f, 980.f, 1559.f, 1060.f, 0.f, 0.f);
+    make_quad_vtx(line, 1542.f, 901.f, 1750.f, 1028.f, 0.f, 0.f);
+    vtx_idx_pos pickup[6];
+    make_quad_vtx(pickup, 1454.f, 285.f, 2022.f, 321.f, 0.f, 0.f);
+    vka_minimap_note_draw_wid(KTGL_WID_PICKUP);
+    nxhost_companion_stream_mode(2, VKA_MM_ON_FIRST);
+    assert(sel_box_1080(fb, pickup, 6, 0u, 1u) == 0 && !g_vka_mm.hit_pickup.w);
+    nxhost_companion_stream_mode(2, VKA_MM_ON_NEITHER);
+    (void)sel_box_1080(fb, pickup, 6, 0u, 1u);
+    assert(vka_minimap_skip_draw() && !g_vka_mm.hit_pickup.w);
+    nxhost_companion_stream_mode(2, VKA_MM_ON_SECOND);
+    assert(sel_box_1080(fb, pickup, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'p');
+    assert(g_vka_mm.hit_pickup.x == 1454 && g_vka_mm.hit_pickup.x + (int)g_vka_mm.hit_pickup.w == 1920);
+    vtx_idx_pos currency[6];
+    make_quad_vtx(currency, 1504.f, 25.f, 1920.f, 79.f, 0.f, 0.f);
+    vka_mm_rect pickup_crop = g_vka_mm.hit_pickup;
+    vka_minimap_note_draw_wid(KTGL_WID_CURRENCY);
+    (void)sel_box_1080(fb, currency, 6, 0u, 1u);
+    assert(g_vka_mm_tr.cls == 'p' && vka_minimap_on_hud_target());
+    assert(g_vka_mm.hit_currency.w >= 416 && g_vka_mm.hit_currency.y < 30);
+    assert(!memcmp(&pickup_crop, &g_vka_mm.hit_pickup, sizeof pickup_crop));
+    assert(!memcmp(&mm_r0, &g_vka_mm.hit_mm, sizeof mm_r0));
+    vka_minimap_note_draw_wid(KTGL_WID_MM_LABEL);
+    nxhost_companion_stream_mode(0, VKA_MM_ON_FIRST);
+    assert(sel_box_1080(fb, label, 6, 0u, 1u) == 0 && !g_vka_mm.hit_alert.w);
+    nxhost_companion_stream_mode(0, VKA_MM_ON_NEITHER);
+    (void)sel_box_1080(fb, label, 6, 0u, 1u);
+    assert(vka_minimap_skip_draw() && !g_vka_mm.hit_alert.w);
+    nxhost_companion_stream_mode(0, VKA_MM_ON_SECOND);
+    assert(sel_box_1080(fb, label, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'm');
+    vka_mm_rect saved_alert = g_vka_mm.hit_alert;
+    assert(saved_alert.x == 1242 && saved_alert.w >= 317 && saved_alert.w <= 318 && saved_alert.y == 980 && saved_alert.h == 80);
+    vka_minimap_note_draw_wid(KTGL_WID_MM_LINK);
+    assert(sel_box_1080(fb, line, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'm');
+    assert(!memcmp(&saved_alert, &g_vka_mm.hit_alert, sizeof saved_alert));
+    assert(!memcmp(&mm_r0, &g_vka_mm.hit_mm, sizeof mm_r0));
+    vka_minimap_note_draw_wid(KTGL_WID_MINIMAP);
     assert(sel_box_1080(fb, q_dummy, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == '-' && memcmp(&mm_r0, &g_vka_mm.hit_mm, sizeof mm_r0) == 0);
     vtx_idx_pos q_mm_in[6], q_mm_left[6], q_allies[6], q_ko_ctr[6], q_obj_left[6], q_obj_ext[6];
     make_quad_vtx(q_mm_in, 1700.f, 860.f, 1720.f, 880.f, 0.f, 0.f);
@@ -798,7 +560,7 @@ static void test_wid_routing_and_stability(void) {
     make_quad_vtx(q_obj_left, 80.f, 100.f, 260.f, 160.f, 0.f, 0.f);
     make_quad_vtx(q_obj_ext, 1320.f, 390.f, 1500.f, 430.f, 0.f, 0.f);
     assert(sel_box_1080(fb, q_mm_in, 6, 0u, 1u) == 1 && memcmp(&mm_r0, &g_vka_mm.hit_mm, sizeof mm_r0) == 0);
-    assert(sel_box_1080(fb, q_mm_left, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'l');
+    assert(sel_box_1080(fb, q_mm_left, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == '-');
     vtx_idx_pos q_cleft[6], q_gzero[6], q_non_hud[6], q_bar_empty[6];
     make_quad_vtx(q_cleft, -60.f, 506.f, -52.f, 514.f, 0.f, 0.f);
     make_quad_vtx(q_gzero, 118.f, 88.f, 118.f, 88.f, 0.f, 0.f);
@@ -808,15 +570,18 @@ static void test_wid_routing_and_stability(void) {
     vka_minimap_note_draw_wid(KTGL_WID_COMBO);
     assert(sel_box_1080(fb, q_cleft, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'l');
     vka_minimap_note_draw_wid(KTGL_WID_LEFT_OTHER);
-    assert(sel_box_1080(fb, q_bar_empty, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'l');
+    (void)sel_box_1080(fb, q_bar_empty, 6, 0u, 1u);
+    assert(g_vka_mm_tr.cls == 'l' && vka_minimap_on_hud_target());
     vka_minimap_note_draw_wid(KTGL_WID_GAUGE);
     assert(sel_box_1080(fb, q_gzero, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'l');
     vka_minimap_note_draw_wid(KTGL_WID_ALLIES);
-    assert(sel_box_1080(fb, q_allies, 6, 0u, 1u) == 1 && g_vka_mm.hit_lhud.w == 596u);
-    vka_minimap_note_draw_wid(KTGL_WID_KO_COUNT);
-    assert(sel_box_1080(fb, q_ko_ctr, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == '-');
+    (void)sel_box_1080(fb, q_allies, 6, 0u, 1u);
+    assert(g_vka_mm_tr.cls == 'l' && g_vka_mm.lfam_on[1] && fabsf(g_vka_mm.lfam[1][2] - g_vka_mm.lfam[1][0] - 550.f) < 0.5f);
+    vka_minimap_note_draw_wid(KTGL_WID_KO_COUNT);                 /* by source: no screen strip refuses it */
+    (void)sel_box_1080(fb, q_ko_ctr, 6, 0u, 1u);
+    assert(g_vka_mm_tr.cls == 'l' && vka_minimap_on_hud_target() && g_vka_mm.lfam_on[VKA_LHUD_FAM_KO]);
     vka_minimap_note_draw_wid(KTGL_WID_OBJECTIVE);
-    assert(sel_box_1080(fb, q_obj_left, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'l');
+    assert(sel_box_1080(fb, q_obj_left, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == '-');
     assert(sel_box_1080(fb, q_non_hud, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == '-');
     assert(sel_box_1080(fb, q_obj_ext, 6, 0u, 1u) == 1 && g_vka_mm.hit_obj.x <= 1320 && g_vka_mm.hit_obj.y <= 390);
     uint8_t saved_hide = g_vka_mm.wid_dest[KTGL_WID_ITEMS];
@@ -830,144 +595,41 @@ static void test_wid_routing_and_stability(void) {
     vka_minimap_note_draw_wid(KTGL_WID_NONE);
     vka_minimap_pass_end(1ull, &im);
     assert(g_vka_mm.saw_lhud_frame == 1 && g_vka_mm.saw_mm_frame == 1);
+    assert(g_vka_mm.saw_alert && g_vka_mm.saw_pickup && g_vka_mm.saw_currency);
     vka_minimap_present();
-}
-
-static void test_backing_edge_and_unknown_ring(void) {
-    float fb[64]; memset(fb, 0, sizeof fb);
-    fb[8 + 0] = 2.f / 1920.f; fb[8 + 5] = -2.f / 1080.f; fb[8 + 10] = 1.f;
-    fb[8 + 12] = -1.f; fb[8 + 13] = 1.f; fb[8 + 15] = 1.f;
-    init_id_m34(&fb[24]);
-    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
-    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
-    VkRect2D area = {{0, 0}, {1920u, 1080u}};
-    vtx_idx_pos q_ht[6], q_edge[6], q_div[6], q_hl[12], q_mask[6], q_mring[12];
-    make_quad_vtx(q_ht, 50.f, 25.f, 94.f, 69.f, 0.f, 0.f);              /* a heart: arms the left HUD */
-    make_quad_vtx(q_edge, 388.f, 514.f, 396.f, 626.f, 0.f, 0.f);        /* right edge of the combo row's 9-slice backing (measured) */
-    make_quad_vtx(q_div, 400.f, 300.f, 408.f, 700.f, 0.f, 0.f);         /* a tall divider in the same column */
-    make_quad_vtx(&q_hl[0], 29.f, 498.f, 111.f, 580.f, 0.f, 0.f);       /* a combo highlight ring (measured), not the marker's texture */
-    make_quad_vtx(&q_hl[6], 29.f, 498.f, 111.f, 580.f, 0.f, 0.f);
-    make_quad_vtx(q_mask, 1540.f, 698.f, 1880.f, 1038.f, 0.f, 0.f);     /* the minimap's stencil mask */
-    make_quad_vtx(&q_mring[0], 1687.f, 722.f, 1798.f, 832.f, 0.f, 0.f); /* the objective ring drawn on the minimap */
-    make_quad_vtx(&q_mring[6], 1687.f, 722.f, 1798.f, 832.f, 0.f, 0.f);
-    nxhost_companion_minimap_enable(0); nxhost_companion_minimap_enable(1);
-    g_vka_mm.ring_tex = 0ull;
-    g_f += 2;
-    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-    vka_minimap_note_draw_tex(5ull);
-    assert(sel_box_1080(fb, q_ht, 6, 0u, 1u) == 1);
-    assert(sel_box_1080(fb, q_edge, 6, 0u, 1u) == 1);                   /* the edge piece goes with the rest of its backing */
-    assert(sel_box_1080(fb, q_div, 6, 0u, 1u) == 0);                    /* a tall divider still does not */
-    vka_minimap_note_draw_tex(9ull);
-    assert(sel_box_1080(fb, q_hl, 12, 0u, 1u) == 1);                    /* ring texture unknown: a HUD ring is not a world marker */
-    {   /* the minimap's ring teaches the texture */
-        vka_dstate ds = make_dstate((void *)q_mask, (void *)fb, 256u, NULL, 0u);
-        vka_minimap_select_target(1ull, &ds, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 1u, 0u, 0x0u, 1u);
-        assert(g_vka_mm.pass_mm_hit == 1);
-    }
-    vka_minimap_note_draw_tex(77ull);
-    assert(sel_box_1080(fb, q_mring, 12, 0u, 1u) == 1 && g_vka_mm.ring_tex == 77ull);
-    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
-    g_vka_mm.ring_tex = 0ull;
-}
-
-static void test_travel_safely_subtitle_stays(void) {
-    float fb[64]; memset(fb, 0, sizeof fb);
-    fb[8 + 0] = 2.f / 1920.f; fb[8 + 5] = -2.f / 1080.f; fb[8 + 10] = 1.f;
-    fb[8 + 12] = -1.f; fb[8 + 13] = 1.f; fb[8 + 15] = 1.f;
-    init_id_m34(&fb[24]);
-    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
-    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
-    VkRect2D area = {{0, 0}, {1920u, 1080u}};
-    vtx_idx_pos q_mm[6], q_ht[6], q_bub[18], q_txt[84];
-    make_quad_vtx(q_mm, 1540.f, 698.f, 1880.f, 1038.f, 0.f, 0.f);
-    make_quad_vtx(q_ht, 50.f, 25.f, 94.f, 69.f, 0.f, 0.f);
-    for (int i = 0; i < 18; i += 6) make_quad_vtx(&q_bub[i], 20.f, 26.f, 360.f, 96.f, 0.f, 0.f);
-    for (int i = 0; i < 84; i += 6) make_quad_vtx(&q_txt[i], 44.f, 32.f, 340.f, 86.f, 0.f, 0.f);
+    assert(g_vka_mm.alert_ttl == 3u && g_vka_mm.pickup_ttl == 3u);
+    int32_t alert_meta[5] = {0,0,77,1,1};
+    unsigned epoch = g_vka_mm.alert_epoch;
+    for (int k = 0; k < 3; ++k) vka_minimap_present();
+    assert(!g_vka_mm.alert_ttl && g_vka_mm.alert_epoch != epoch);
+    /* A new notification must not publish the previous label while waiting for its fence. */
+    g_vka_mm.alert_ttl = 3u;
+    assert(!nxhost_companion_map_alert(NULL, 0, alert_meta) && !alert_meta[3]);
+    vka_mm_clear_learned_state();
+    assert(!nxhost_companion_map_alert(NULL, 0, alert_meta));
+    for (int k = 0; k < 5; ++k) assert(alert_meta[k] == 0);
+    /* Move the map and the objective into the old left HUD band, in separate
+     * passes. Their tags must still select the correct stream and crop. */
     nxhost_companion_minimap_enable(0); nxhost_companion_minimap_enable(1);
     g_f += 2;
     vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-    sel_box_1080(fb, q_mm, 6, 1u, 1u); assert(sel_box_1080(fb, q_ht, 6, 0u, 1u) == 1);
-    vka_minimap_pass_end(1ull, &im); assert(g_vka_mm.saw_lhud_frame == 1); vka_minimap_present();
-    for (int fr = 0; fr < 2; fr++) {
-        g_f += 2;
-        vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-        sel_box_1080(fb, q_mm, 6, 1u, 1u);
-        int b = sel_box_1080(fb, q_bub, 18, 0u, 1u), t = sel_box_1080(fb, q_txt, 84, 0u, 1u);
-        if (fr == 1) assert(b == 0 && t == 0);
-        vka_minimap_pass_end(1ull, &im); assert(g_vka_mm.saw_lhud_frame == 0); vka_minimap_present();
-    }
-}
-
-static void test_world_ring_known_by_texture(void) {
-    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
-    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
-    g_f += 2;
-    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM,
-        (VkRect2D){{0, 0}, {1920u, 1080u}}, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-    g_vka_mm.ring_tex = 77ull; g_vka_mm.nwm_cur = 0; g_vka_mm.nwm_prev = 0;
-    float ring_small_mn[2] = {296.f, 612.f}, ring_small_mx[2] = {333.f, 650.f};   /* the marker's ring at the bottom of its pulse (measured) */
-    float hud_ring_mn[2] = {29.f, 498.f}, hud_ring_mx[2] = {111.f, 580.f};        /* a combo highlight ring, another texture (measured) */
-    float icon_mn[2] = {283.f, 600.f}, icon_mx[2] = {345.f, 662.f};               /* the marker's icon, concentric with its ring */
-    float combo_mn[2] = {218.f, 529.f}, combo_mx[2] = {271.f, 594.f};             /* a combo icon the marker passes beside (measured) */
-    vka_minimap_note_draw_tex(77ull);
-    assert(vka_mm_is_world_marker(ring_small_mn, ring_small_mx, 12) == 1 && g_vka_mm.nwm_cur == 1);
-    vka_minimap_note_draw_tex(5ull);
-    assert(vka_mm_is_world_marker(hud_ring_mn, hud_ring_mx, 12) == 0 && g_vka_mm.nwm_cur == 1);
-    assert(vka_mm_is_world_marker(icon_mn, icon_mx, 6) == 1);
-    assert(vka_mm_is_world_marker(combo_mn, combo_mx, 12) == 0);
-    assert(vka_mm_is_world_marker(combo_mn, combo_mx, 6) == 0);
-    float ring_b_mn[2] = {113.f, 930.f}, ring_b_mx[2] = {217.f, 1035.f};
-    float glow_mn[2] = {81.f, 898.f}, glow_mx[2] = {249.f, 1066.f};
-    float pill_mn[2] = {42.f, 256.f}, pill_mx[2] = {278.f, 320.f};
-    float far_mn[2] = {300.f, 700.f}, far_mx[2] = {468.f, 868.f};
-    vka_minimap_note_draw_tex(77ull);
-    assert(vka_mm_is_world_marker(ring_b_mn, ring_b_mx, 12) == 1);
-    vka_minimap_note_draw_tex(5ull);
-    assert(vka_mm_is_world_marker(glow_mn, glow_mx, 6) == 1);
-    assert(vka_mm_is_world_marker(pill_mn, pill_mx, 6) == 0);
-    assert(vka_mm_is_world_marker(far_mn, far_mx, 6) == 0);
+    vka_minimap_note_draw_wid(KTGL_WID_OBJECTIVE);
+    assert(sel_box_1080(fb, q_obj_left, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'o');
+    assert(g_vka_mm.hit_obj.x <= 80 && g_vka_mm.hit_obj.x + (int)g_vka_mm.hit_obj.w >= 260);
+    vka_minimap_note_draw_wid(KTGL_WID_SPEECH);
+    (void)sel_box_1080(fb, q_obj_left, 6, 0u, 1u);
+    assert(g_vka_mm_tr.cls == 't' && g_vka_mm.hit_fly[3].x <= 80);   /* dialogue keeps its own stream wherever it is drawn */
     vka_minimap_pass_end(1ull, &im);
     vka_minimap_present();
-    g_vka_mm.ring_tex = 0ull;
-}
-
-static void test_minimap_variant_without_stencil(void) {
-    float fb_ortho[64]; memset(fb_ortho, 0, sizeof fb_ortho);
-    fb_ortho[8 + 0] = 2.f / 1920.f; fb_ortho[8 + 5] = -2.f / 1080.f; fb_ortho[8 + 10] = 1.f;
-    fb_ortho[8 + 12] = -1.f; fb_ortho[8 + 13] = 1.f; fb_ortho[8 + 15] = 1.f;
-    init_id_m34(&fb_ortho[24]);
-    vtx_idx_pos q_dot[6], q_back[6], q_map[6], q_mark[6], q_else[6];
-    make_quad_vtx(q_dot, 1734.f, 882.f, 1738.f, 886.f, 0.f, 0.f);      /* measured on AoI: the dot that opens the map */
-    make_quad_vtx(q_back, 1494.f, 652.f, 1926.f, 1084.f, 0.f, 0.f);    /* its backdrop, no stencil mask in this variant */
-    make_quad_vtx(q_map, 1530.f, 688.f, 1890.f, 1048.f, 0.f, 0.f);     /* the map itself */
-    make_quad_vtx(q_mark, 1616.f, 884.f, 1688.f, 956.f, 0.f, 0.f);     /* a marker on it */
-    make_quad_vtx(q_else, 900.f, 500.f, 1000.f, 560.f, 0.f, 0.f);
-    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
-    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
-    vka_dstate ds_dot = make_dstate((void *)q_dot, (void *)fb_ortho, 256u, NULL, 0u);
-    vka_dstate ds_back = make_dstate((void *)q_back, (void *)fb_ortho, 256u, NULL, 0u);
-    vka_dstate ds_map = make_dstate((void *)q_map, (void *)fb_ortho, 256u, NULL, 0u);
-    vka_dstate ds_mark = make_dstate((void *)q_mark, (void *)fb_ortho, 256u, NULL, 0u);
-    vka_dstate ds_else = make_dstate((void *)q_else, (void *)fb_ortho, 256u, NULL, 0u);
-    g_vka_mm.mm_ttl = 0u; g_vka_mm.learn_mm_half = 0;
-    for (int frame = 0; frame < 2; frame++) {
-        g_f += 2;
-        vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM,
-            (VkRect2D){{0, 0}, {1920u, 1080u}}, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
-        vka_minimap_select_target(1ull, &ds_dot, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-        assert(g_vka_mm.cur_hud == frame);                  /* the dot joins the map once the map's place is known */
-        vka_minimap_select_target(1ull, &ds_back, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-        assert(g_vka_mm.pass_mm_hit == 1 && g_vka_mm.cur_hud == 1);
-        vka_minimap_select_target(1ull, &ds_map, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-        assert(g_vka_mm.cur_hud == 1);
-        vka_minimap_select_target(1ull, &ds_mark, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-        assert(g_vka_mm.cur_hud == 1);
-        vka_minimap_select_target(1ull, &ds_else, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
-        assert(g_vka_mm.cur_hud == 0);
-        vka_minimap_pass_end(1ull, &im);
-        vka_minimap_present();
-    }
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    make_quad_vtx(q_mm_left, 80.f, 100.f, 420.f, 440.f, 0.f, 0.f);
+    vka_minimap_note_draw_wid(KTGL_WID_MINIMAP);
+    assert(sel_box_1080(fb, q_mm_left, 6, 0u, 1u) == 1 && g_vka_mm_tr.cls == 'm');
+    assert(g_vka_mm.hit_mm.x == 80 && g_vka_mm.hit_mm.y == 100 && g_vka_mm.hit_mm.w == 340);
+    assert(!g_vka_mm.pass_lhud_any);
+    vka_minimap_pass_end(1ull, &im);
+    vka_minimap_present();
 }
 
 static void test_zero_area_minimap_and_present_reset(void) {
@@ -1012,26 +674,383 @@ static void test_zero_area_minimap_and_present_reset(void) {
     vka_minimap_pass_end(1ull, &im);
     vka_minimap_present();
     assert(g_vka_mm.cur_wid == 0u && g_vka_mm.cur_wid_bg == 0u);
+    g_vka_mm.fr_wid_seen = 0; g_vka_mm.prev_fr_wid_seen = 0;
+}
+
+static void test_menu_modal_blocks_tagged_and_untagged_scroll(void) {
+    float fb[64]; memset(fb, 0, sizeof fb);
+    fb[8 + 0] = 2.f / 1920.f; fb[8 + 5] = -2.f / 1080.f; fb[8 + 10] = 1.f;
+    fb[8 + 12] = -1.f; fb[8 + 13] = 1.f; fb[8 + 15] = 1.f;
+    init_id_m34(&fb[24]);
+    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
+    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
+    VkRect2D area = {{0, 0}, {1920u, 1080u}};
+    vtx_idx_pos q_q0[6], q_q1[6], q_q2[6], q_hd[6], q_panel[6], q_small_m[6], q_ht[6];
+    make_quad_vtx(q_q0, 1420.f, 470.f, 1520.f, 540.f, 0.f, 0.f);
+    make_quad_vtx(q_q1, 100.f, 120.f, 200.f, 220.f, 0.f, 0.f);
+    make_quad_vtx(q_q2, 1650.f, 800.f, 1750.f, 900.f, 0.f, 0.f);
+    make_quad_vtx(q_hd, 0.f, 0.f, 1920.f, 68.f, 0.f, 0.f);
+    make_quad_vtx(q_panel, 40.f, 80.f, 520.f, 920.f, 0.f, 0.f);
+    make_quad_vtx(q_small_m, 1410.f, 445.f, 1522.f, 557.f, 0.f, 0.f);
+    make_quad_vtx(q_ht, 50.f, 25.f, 94.f, 69.f, 0.f, 0.f);
+    nxhost_companion_minimap_enable(0); nxhost_companion_minimap_enable(1);
+    /* 1. Late header band sets prev_fr_menu_band so Frame 2 content before header stays on Display 0 */
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    vka_minimap_note_draw_wid(KTGL_WID_MENU);
+    assert(sel_box_1080(fb, q_hd, 6, 0u, 1u) == 0 && g_vka_mm.fr_menu_band == 1);
+    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    assert(g_vka_mm.pass_modal == 1);
+    vka_minimap_note_draw_wid(KTGL_WID_OBJECTIVE); assert(sel_box_1080(fb, q_q0, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == 'M');
+    vka_minimap_note_draw_wid(KTGL_WID_BTN_GUIDE); assert(sel_box_1080(fb, q_q1, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == 'M');
+    vka_minimap_note_draw_wid(KTGL_WID_MINIMAP); assert(sel_box_1080(fb, q_q2, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == 'M');
+    vka_minimap_note_draw_wid((uint8_t)(KTGL_WID_COMBO | KTGL_WID_FLAG_BG));
+    assert(sel_box_1080(fb, q_q1, 6, 0u, 1u) == 0 && vka_minimap_skip_draw() == 0 && g_vka_mm_tr.cls == 'M');
+    vka_minimap_note_draw_wid(0u);
+    assert(sel_box_1080(fb, q_q0, 6, 0u, 1u) == 0 && sel_box_1080(fb, q_q1, 6, 0u, 1u) == 0 && sel_box_1080(fb, q_q2, 6, 0u, 1u) == 0);
+    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    /* 2. Small battle MENU sprite (112x112) does not suppress battle capture; tall menu panel does; untagged stays on Display 0 */
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    assert(g_vka_mm.pass_modal == 0);
+    vka_minimap_note_draw_wid(KTGL_WID_MENU); assert(sel_box_1080(fb, q_small_m, 6, 0u, 1u) == 0 && g_vka_mm.pass_modal == 0);
+    vka_minimap_note_draw_wid(KTGL_WID_HEARTS); assert(sel_box_1080(fb, q_ht, 6, 0u, 1u) == 1);
+    vka_minimap_note_draw_wid(0u);
+    assert(sel_box_1080(fb, q_q1, 6, 0u, 1u) == 0 && sel_box_1080(fb, q_q0, 6, 0u, 1u) == 0 && sel_box_1080(fb, q_q2, 6, 0u, 1u) == 0);
+    vka_minimap_note_draw_wid(KTGL_WID_MENU); assert(sel_box_1080(fb, q_panel, 6, 0u, 1u) == 0 && g_vka_mm.pass_modal == 1);
+    vka_minimap_note_draw_wid(KTGL_WID_OBJECTIVE); assert(sel_box_1080(fb, q_q0, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == 'M');
+    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    g_vka_mm.fr_menu_band = 0; g_vka_mm.prev_fr_menu_band = 0;
+    g_vka_mm.fr_wid_seen = 0; g_vka_mm.prev_fr_wid_seen = 0;
+}
+
+static void test_menu_modal_opaque_multipass_and_onfirst(void) {
+    float fb[64]; memset(fb, 0, sizeof fb);
+    fb[8 + 0] = 2.f / 1920.f; fb[8 + 5] = -2.f / 1080.f; fb[8 + 10] = 1.f;
+    fb[8 + 12] = -1.f; fb[8 + 13] = 1.f; fb[8 + 15] = 1.f;
+    init_id_m34(&fb[24]);
+    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
+    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
+    VkRect2D area = {{0, 0}, {1920u, 1080u}};
+    vtx_idx_pos q_panel[6], q_cmod[6], q_zero[6], q_q0[6], q_q1[6];
+    make_quad_vtx(q_panel, 40.f, 80.f, 520.f, 920.f, 0.f, 0.f);
+    make_quad_vtx(q_cmod, 360.f, 180.f, 1560.f, 820.f, 0.f, 0.f);
+    make_quad_vtx(q_zero, 960.f, 540.f, 960.f, 540.f, 0.f, 0.f);
+    make_quad_vtx(q_q0, 1420.f, 470.f, 1520.f, 540.f, 0.f, 0.f);
+    make_quad_vtx(q_q1, 100.f, 120.f, 200.f, 220.f, 0.f, 0.f);
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    vka_minimap_note_draw_wid(KTGL_WID_MENU);
+    assert(sel_box_1080(fb, q_panel, 6, 0u, 0u) == 0 && g_vka_mm.pass_modal == 1);
+    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    vka_minimap_note_draw_wid(0u);
+    assert(sel_box_1080(fb, q_cmod, 6, 0u, 1u) == 0 && g_vka_mm.pass_modal == 1 && g_vka_mm.fr_modal == 1);
+    vka_minimap_pass_end(1ull, &im);
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    assert(g_vka_mm.pass_modal == 1);
+    vka_minimap_note_draw_wid(KTGL_WID_OBJECTIVE); assert(sel_box_1080(fb, q_q0, 6, 0u, 1u) == 0 && g_vka_mm_tr.cls == 'M');
+    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    nxhost_companion_stream_mode(2, VKA_MM_ON_FIRST); nxhost_companion_stream_mode(0, VKA_MM_ON_FIRST);
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    vka_minimap_note_draw_wid((uint8_t)(KTGL_WID_COMBO | KTGL_WID_FLAG_BG));
+    assert(sel_box_1080(fb, q_q1, 6, 0u, 1u) == 0 && vka_minimap_skip_draw() == 0);
+    vka_minimap_note_draw_wid(KTGL_WID_MINIMAP);
+    assert(sel_box_1080(fb, q_zero, 6, 0u, 1u) == 0 && vka_minimap_skip_draw() == 0);
+    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    nxhost_companion_stream_mode(2, VKA_MM_ON_SECOND); nxhost_companion_stream_mode(0, VKA_MM_ON_SECOND);
+    g_vka_mm.fr_menu_band = 0; g_vka_mm.prev_fr_menu_band = 0;
+    g_vka_mm.fr_wid_seen = 0; g_vka_mm.prev_fr_wid_seen = 0;
+}
+
+static void test_modal_stencil_stale_rect_and_inactive_meta(void) {
+    float fb[64]; memset(fb, 0, sizeof fb);
+    fb[8 + 0] = 2.f / 1920.f; fb[8 + 5] = -2.f / 1080.f; fb[8 + 10] = 1.f;
+    fb[8 + 12] = -1.f; fb[8 + 13] = 1.f; fb[8 + 15] = 1.f;
+    init_id_m34(&fb[24]);
+    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
+    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
+    VkRect2D area = {{0, 0}, {1920u, 1080u}};
+    vtx_idx_pos q_sten[6], q_band[6], q_ring[12];
+    make_quad_vtx(q_sten, 1480.f, 700.f, 1840.f, 1020.f, 0.f, 0.f);
+    make_quad_vtx(q_band, 0.f, 0.f, 1920.f, 72.f, 0.f, 0.f);
+    make_quad_vtx(&q_ring[0], 1440.f, 440.f, 1520.f, 520.f, 0.f, 0.f);
+    make_quad_vtx(&q_ring[6], 1440.f, 440.f, 1520.f, 520.f, 0.f, 0.f);
+    nxhost_companion_minimap_enable(0); nxhost_companion_minimap_enable(1);
+    nxhost_companion_stream_mode(0, VKA_MM_ON_NEITHER);
+    g_vka_mm.hit_obj = (vka_mm_rect){1420, 440, 480u, 96u};
+    g_vka_mm.hit_mm = (vka_mm_rect){1500, 740, 320u, 320u};
+    g_vka_mm.learn_mm_w = 1920u; g_vka_mm.learn_mm_h = 1080u;
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    vka_minimap_note_draw_wid(0u);
+    assert(sel_box_1080(fb, q_band, 6, 0u, 1u) == 0 && g_vka_mm.pass_modal == 1);
+    assert(g_vka_mm.hit_obj.w == 0u && g_vka_mm.hit_mm.w == 0u && g_vka_mm.learn_mm_w == 0u);
+    assert(sel_box_1080(fb, q_sten, 6, 1u, 1u) == 0);
+    assert(vka_minimap_skip_draw() == 0 && g_vka_mm.pass_mm_hit == 0 && g_vka_mm_tr.cls == 'M');
+    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    nxhost_companion_stream_mode(0, VKA_MM_ON_SECOND);
+    for (uint32_t k = 0u; k <= VKA_MM_TTL; k++) {
+        g_f += 2;
+        vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+        vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    }
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    vka_minimap_note_draw_wid(KTGL_WID_OBJECTIVE);
+    assert(sel_box_1080(fb, q_ring, 12, 0u, 1u) == 0);
+    vka_minimap_pass_end(1ull, &im); vka_minimap_present();
+    g_vka_mm.obj.ready_w = 400u; g_vka_mm.obj.ready_h = 80u;
+    g_vka_mm.obj_ttl = 0u; g_vka_mm.saw_obj_frame = 0;
+    atomic_store_explicit(&g_vka_mm.obj.pending_valid, 0, memory_order_relaxed);
+    int32_t meta[4] = {1, 1, 0, 1};
+    assert(nxhost_companion_objective(NULL, 0, meta) == 0);
+    assert(meta[0] == 0 && meta[1] == 0 && meta[3] == 0);
+    g_vka_mm.obj.ready_w = 0u; g_vka_mm.obj.ready_h = 0u;
+    g_vka_mm.fr_menu_band = 0; g_vka_mm.prev_fr_menu_band = 0;
+    g_vka_mm.fr_wid_seen = 0; g_vka_mm.prev_fr_wid_seen = 0;
+}
+
+static void test_no_companion_keeps_main_target(void) {
+    vka_img im = { .img = 55ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
+    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
+    VkRect2D area = {{0, 0}, {1920u, 1080u}};
+    int32_t meta[5] = {0};
+    nxhost_companion_minimap_enable(0);
+    nxhost_companion_minimap(NULL, 0, meta);
+    nxhost_companion_objective(NULL, 0, meta);
+    for (int on = 0; on <= 1; on++) {
+        if (on) nxhost_companion_minimap_enable(1);
+        vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM,
+            area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+        assert(g_vka_mm.in_hud_pass == on);
+        assert(g_vka_mm.cur_hud == 0 && !vka_minimap_skip_draw());
+        vka_minimap_pass_end(1ull, &im);
+    }
+    nxhost_companion_minimap_enable(0);
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM,
+        area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    assert(g_vka_mm.in_hud_pass == 0 && g_vka_mm.cur_hud == 0 && !vka_minimap_skip_draw());
+}
+
+/* Frame generation with the companion closed: the pass is watched only for the composition (one opaque full-screen draw); the window texture is
+   snapshotted at the next draw (the HUD's first), or at the pass's end when none follows; nothing is redirected; neither wanted: no pass */
+static void test_fgui_snapshot_after_composition(void) {
+    float fb_ortho[64]; memset(fb_ortho, 0, sizeof fb_ortho);
+    fb_ortho[8 + 0] = 2.f / 1920.f; fb_ortho[8 + 5] = -2.f / 1080.f; fb_ortho[8 + 10] = 1.f;
+    fb_ortho[8 + 12] = -1.f; fb_ortho[8 + 13] = 1.f; fb_ortho[8 + 15] = 1.f;
+    init_id_m34(&fb_ortho[24]);
+    vtx_idx_pos q_full[6], q_hud[6];
+    make_quad_vtx(q_full, 0.f, 0.f, 1920.f, 1080.f, 0.f, 0.f);
+    make_quad_vtx(q_hud, 1420.f, 468.f, 1780.f, 524.f, 0.f, 0.f);
+    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
+    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
+    VkRect2D area = {{0, 0}, {1920u, 1080u}};
+    nxhost_companion_minimap_enable(0); g_fgui_on = 1; g_fgui_snaps = 0; g_f++;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    assert(g_vka_mm.in_hud_pass == 1 && g_vka_mm.pass_mm_on == 0);
+    vka_dstate ds_full = make_dstate((void *)q_full, (void *)fb_ortho, 256u, NULL, 0u);
+    assert(vka_minimap_select_target(1ull, &ds_full, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 0u) == 0);
+    assert(g_vka_mm.pass_opaque_fs == 1 && g_vka_mm.fgui_pending == 1 && g_fgui_snaps == 0);
+    vka_dstate ds_hud = make_dstate((void *)q_hud, (void *)fb_ortho, 256u, NULL, 0u);
+    assert(vka_minimap_select_target(1ull, &ds_hud, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u) == 0);
+    assert(g_fgui_snaps == 1 && g_fgui_w == 1920u && g_fgui_h == 1080u && g_vka_mm.fgui_pending == 0);
+    assert(vka_mm_fgui_rebegun_take() == 1 && vka_mm_fgui_rebegun_take() == 0);
+    assert(g_vka_mm.cur_hud == 0 && !vka_minimap_skip_draw());   /* nothing redirected or hidden */
+    vka_minimap_select_target(1ull, &ds_hud, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 1u);
+    assert(g_fgui_snaps == 1);   /* one snapshot per composition */
+    vka_minimap_pass_end(1ull, &im);
+    assert(g_fgui_snaps == 1);
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    vka_minimap_select_target(1ull, &ds_full, 3u, &(p_draw){0, 0, 6, 1, 0, 0}, NULL, 0, 0u, 0u, 0u, 0xfu, 0u);
+    vka_minimap_pass_end(1ull, &im);
+    assert(g_fgui_snaps == 2 && vka_mm_fgui_rebegun_take() == 0);   /* no HUD after it: at the pass's end, no pass restarted */
+    g_fgui_on = 0;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    assert(g_vka_mm.in_hud_pass == 0);
+    vka_minimap_pass_abort();
+    nxhost_companion_minimap_enable(1);
+}
+
+static void test_per_source_masks(void) {
+    float fb[64]; memset(fb, 0, sizeof fb);
+    fb[8 + 0] = 2.f / 1920.f; fb[8 + 5] = -2.f / 1080.f; fb[8 + 10] = 1.f;
+    fb[8 + 12] = -1.f; fb[8 + 13] = 1.f; fb[8 + 15] = 1.f;
+    init_id_m34(&fb[24]);
+    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
+    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
+    VkRect2D area = {{0, 0}, {1920u, 1080u}};
+    vtx_idx_pos q_heart[6], q_gear[6], q_zl[6], q_rt[6], q_key[6];
+    make_quad_vtx(q_heart, 50.f, 25.f, 454.f, 69.f, 0.f, 0.f);
+    make_quad_vtx(q_gear, 40.f, 120.f, 204.f, 216.f, 0.f, 0.f);       /* gear icons: inside the old left strip */
+    make_quad_vtx(q_zl, 230.f, 699.f, 646.f, 795.f, 0.f, 0.f);        /* ZL panel: also inside it */
+    make_quad_vtx(q_rt, 0.f, 0.f, 1.f, 1.f, 0.f, 0.f);                /* RT composite pass under NULL_key_sky */
+    make_quad_vtx(q_key, 1113.f, 1020.f, 1775.f, 1066.f, 0.f, 0.f);
+    nxhost_companion_minimap_enable(0); nxhost_companion_minimap_enable(1);
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    vka_minimap_note_draw_wid(KTGL_WID_HEARTS);  (void)sel_box_1080(fb, q_heart, 6, 0u, 1u);
+    assert(g_vka_mm_tr.cls == 'l');
+    vka_minimap_note_draw_wid(KTGL_WID_GEAR);    (void)sel_box_1080(fb, q_gear, 6, 0u, 1u);
+    assert(g_vka_mm_tr.cls == 'a');
+    vka_minimap_note_draw_wid(KTGL_WID_AIR);     (void)sel_box_1080(fb, q_zl, 6, 0u, 1u);
+    assert(g_vka_mm_tr.cls == 'a');
+    vka_minimap_note_draw_wid(KTGL_WID_AIR_KEYS); (void)sel_box_1080(fb, q_rt, 6, 0u, 1u);
+    vka_minimap_note_draw_wid(KTGL_WID_AIR_KEYS); (void)sel_box_1080(fb, q_key, 6, 0u, 1u);
+    /* The degenerate RT draw must not stretch the key-guide crop past its limit. */
+    assert(g_vka_mm_tr.cls == 'a' && g_vka_mm.hit_fly[2].x >= 1100 && g_vka_mm.hit_fly[2].w <= 700u);
+    /* The left strip's mask holds only its own source: the gear icons and the ZL panel are not in it. */
+    assert(g_vka_mm.lhud.mask_n == 1 && g_vka_mm.lhud.mask_r[0][1] < 30 && g_vka_mm.lhud.mask_r[0][3] < 80);
+    assert(g_vka_mm.fly[1].mask_n == 1 && g_vka_mm.fly[0].mask_n == 1);
+    vka_minimap_note_draw_wid(KTGL_WID_NONE);
+    vka_minimap_pass_end(1ull, &im);
+    /* Readback masking: a 6x4 crop at (10,20), one rect covering x 11..13, y 21..22 (framebuffer). */
+    uint8_t px[6 * 4 * 4]; memset(px, 0xAB, sizeof px);
+    const int16_t r1[1][4] = {{11, 21, 14, 23}};
+    vka_mm_apply_mask(px, 6u, 4u, 10, 20, 0, r1, 1);
+    for (int y = 0; y < 4; y++) for (int x = 0; x < 6; x++) {
+        int in = x >= 1 && x < 4 && y >= 1 && y < 3;
+        assert((px[(y * 6 + x) * 4 + 3] == 0xAB) == in);
+    }
+    memset(px, 0xAB, sizeof px);
+    vka_mm_apply_mask(px, 6u, 4u, 10, 20, 1, r1, 1);   /* flipped rows: framebuffer y 21..22 are rows 1..2 from the bottom */
+    for (int y = 0; y < 4; y++) assert((px[(y * 6 + 2) * 4 + 3] == 0xAB) == (y == 1 || y == 2));
+}
+
+/* Routing is by draw source only. Untagged draws of every shape the removed positional rules used to route
+ * (map square and stencil, objective pill and text, left-strip heart, ring world marker, centre speech popup)
+ * stay on the game screen and set no crop, with or without a tagged draw earlier in the frame. */
+/* The left HUD is one atlas band per source family: each family is copied from its own source rect, the parts
+ * table reports where it was on screen and where it sits in the atlas, and the mask keeps only its own draws. */
+static void test_lhud_atlas_by_family(void) {
+    float fb[64]; memset(fb, 0, sizeof fb);
+    fb[8 + 0] = 2.f / 1920.f; fb[8 + 5] = -2.f / 1080.f; fb[8 + 10] = 1.f;
+    fb[8 + 12] = -1.f; fb[8 + 13] = 1.f; fb[8 + 15] = 1.f;
+    init_id_m34(&fb[24]);
+    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
+    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
+    VkRect2D area = {{0, 0}, {1920u, 1080u}};
+    vtx_idx_pos q_heart[6], q_batt[6], q_ko[6], q_prompt[6];
+    make_quad_vtx(q_heart, 50.f, 25.f, 454.f, 69.f, 0.f, 0.f);
+    make_quad_vtx(q_batt, 47.f, 107.f, 227.f, 155.f, 0.f, 0.f);
+    make_quad_vtx(q_ko, 48.f, 956.f, 437.f, 1066.f, 0.f, 0.f);
+    make_quad_vtx(q_prompt, 1170.f, 533.f, 1900.f, 737.f, 0.f, 0.f);   /* action prompt: far outside the old strip */
+    nxhost_companion_minimap_enable(0); nxhost_companion_minimap_enable(1);
+    if (g_vka_mm.frame_counter & 1u) vka_minimap_present();
+    g_f += 2;
+    vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+    vka_minimap_note_draw_wid(KTGL_WID_HEARTS);     (void)sel_box_1080(fb, q_heart, 6, 0u, 1u);
+    vka_minimap_note_draw_wid(KTGL_WID_BATTERIES);  (void)sel_box_1080(fb, q_batt, 6, 0u, 1u);
+    vka_minimap_note_draw_wid(KTGL_WID_KO_COUNT);   (void)sel_box_1080(fb, q_ko, 6, 0u, 1u);
+    vka_minimap_note_draw_wid(KTGL_WID_BTN_GUIDE);  (void)sel_box_1080(fb, q_prompt, 6, 0u, 1u);
+    assert(g_vka_mm_tr.cls == 'l' && vka_minimap_on_hud_target());
+    vka_minimap_note_draw_wid(KTGL_WID_NONE);
+    g_cib_n = 0u;
+    vka_minimap_pass_end(1ull, &im);
+    assert(g_vka_mm.saw_lhud_frame == 1 && g_cib_n == 3u);
+    /* status (hearts + batteries), buttons, KO: stacked in family order with the gap between bands */
+    uint32_t h0 = g_cib_r[0].imageExtent.height, h1 = g_cib_r[1].imageExtent.height;
+    assert(abs(g_cib_r[0].imageOffset.x - 47) <= 1 && abs(g_cib_r[0].imageOffset.y - 25) <= 1 && h0 >= 129u && h0 <= 132u);
+    assert(abs(g_cib_r[1].imageOffset.x - 1170) <= 1 && g_cib_r[1].imageExtent.width >= 729u && g_cib_r[1].imageExtent.width <= 732u);
+    assert(abs(g_cib_r[2].imageOffset.y - 956) <= 1);
+    uint32_t aw = g_cib_r[0].bufferRowLength;
+    assert(aw >= 729u && aw % 4u == 0u && g_cib_r[1].bufferRowLength == aw && g_cib_r[2].bufferRowLength == aw);
+    assert(g_cib_r[0].bufferOffset == 0u);
+    assert(g_cib_r[1].bufferOffset == (uint64_t)(h0 + 8u) * aw * 4u);
+    assert(g_cib_r[2].bufferOffset == (uint64_t)(h0 + 8u + h1 + 8u) * aw * 4u);
+    vka_minimap_present(); vka_minimap_present();
+    int32_t parts[2 + 6 * 5];
+    int n = nxhost_companion_lhud_parts(parts, (int)(sizeof parts / sizeof parts[0]));
+    assert(n == 3 && parts[1] == 3);
+    assert(parts[2] == 0 && abs(parts[3] - 47) <= 1 && abs(parts[4] - 25) <= 1 && parts[7] == 0);
+    assert(parts[8] == 3 && parts[13] == (int32_t)(h0 + 8u));
+    assert(parts[14] == VKA_LHUD_FAM_KO && abs(parts[16] - 956) <= 1 && parts[19] == (int32_t)(h0 + 8u + h1 + 8u));
+    /* Bottom-left origin: rows come back flipped, so screen y and atlas y are reported top-down. */
+    g_test_origin_ll = 1;
+    int32_t fl[2 + 6 * 5];
+    assert(nxhost_companion_lhud_parts(fl, (int)(sizeof fl / sizeof fl[0])) == 3);
+    int32_t ah = (int32_t)(h0 + 8u + h1 + 8u) + fl[18];
+    assert(fl[7] == ah - fl[6] && fl[19] == 0);                       /* status band is now last, KO band first */
+    assert(fl[4] == 1080 - parts[4] - parts[6]);
+    g_test_origin_ll = 0;
+    /* Atlas mask: a stray pixel of another family inside the status band is cleared, own draws kept. */
+    const int32_t tab[2][6] = {{0, 40, 20, 20, 10, 0}, {3, 40, 20, 20, 10, 18}};
+    const int16_t rr[2][4] = {{40, 20, 50, 30}, {50, 20, 60, 30}};
+    const uint8_t tg[2] = {1u, 4u};
+    uint8_t px[20 * 28 * 4]; memset(px, 0xCD, sizeof px);
+    vka_mm_apply_atlas_mask(px, 20u, 28u, 0, tab, 2, rr, tg, 2);
+    assert(px[(2 * 20 + 3) * 4 + 3] == 0xCD && px[(2 * 20 + 13) * 4 + 3] == 0);       /* status band: x<10 kept, x>=10 cleared */
+    assert(px[(20 * 20 + 13) * 4 + 3] == 0xCD && px[(20 * 20 + 3) * 4 + 3] == 0);     /* buttons band: the reverse */
+    assert(px[(14 * 20 + 3) * 4 + 3] == 0);                                           /* gap rows are cleared */
+}
+
+static void test_untagged_never_routes(void) {
+    float fb[64]; memset(fb, 0, sizeof fb);
+    fb[8 + 0] = 2.f / 1920.f; fb[8 + 5] = -2.f / 1080.f; fb[8 + 10] = 1.f;
+    fb[8 + 12] = -1.f; fb[8 + 13] = 1.f; fb[8 + 15] = 1.f;
+    init_id_m34(&fb[24]);
+    vka_img im = { .img = 55ull, .serial = 4ull, .w = 1920u, .h = 1080u, .layers = 1u, .samples = 1u };
+    VkRenderingAttachmentInfo sp = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, 30ull, VK_IMAGE_LAYOUT_GENERAL, 0u, 0u };
+    VkRect2D area = {{0, 0}, {1920u, 1080u}};
+    vtx_idx_pos q[7][12];
+    make_quad_vtx(q[0], 1540.f, 698.f, 1880.f, 1038.f, 0.f, 0.f);    /* minimap square */
+    make_quad_vtx(q[1], 1420.f, 468.f, 1920.f, 524.f, 0.f, 0.f);     /* objective pill */
+    make_quad_vtx(q[2], 1493.f, 478.f, 1781.f, 514.f, 0.f, 0.f);     /* objective text */
+    make_quad_vtx(q[3], 50.f, 25.f, 94.f, 69.f, 0.f, 0.f);           /* left-strip heart */
+    make_quad_vtx(q[4], 1450.f, 420.f, 1570.f, 540.f, 0.f, 0.f);     /* ring world marker */
+    make_quad_vtx(&q[4][6], 1450.f, 420.f, 1570.f, 540.f, 0.f, 0.f);
+    make_quad_vtx(q[5], 520.f, 820.f, 1400.f, 910.f, 0.f, 0.f);      /* speech popup */
+    make_quad_vtx(q[6], 40.f, 200.f, 590.f, 300.f, 0.f, 0.f);        /* allies band */
+    const int counts[7] = {6, 6, 6, 6, 12, 6, 6};
+    nxhost_companion_minimap_enable(0); nxhost_companion_minimap_enable(1);
+    for (int tagged_first = 0; tagged_first <= 1; tagged_first++) {
+        for (int stencil = 0; stencil <= 1; stencil++) {
+            g_f += 2;
+            vka_minimap_pass_begin(1ull, &im, 1u, 1920u, 1080u, VK_FORMAT_R8G8B8A8_UNORM, area, 10ull, VK_IMAGE_LAYOUT_GENERAL, NULL, &sp, 1, 0);
+            if (tagged_first) {
+                vka_minimap_note_draw_wid(KTGL_WID_HEARTS);
+                (void)sel_box_1080(fb, q[3], 6, 0u, 1u);
+            }
+            vka_minimap_note_draw_wid(KTGL_WID_NONE);
+            for (int k = 0; k < 7; k++) {
+                (void)sel_box_1080(fb, q[k], counts[k], stencil ? 1u : 0u, 1u);
+                assert(!vka_minimap_on_hud_target() && !vka_minimap_skip_draw());
+                assert(g_vka_mm_tr.cls == '-' || g_vka_mm_tr.cls == 'M');
+            }
+            assert(!g_vka_mm.pass_mm_hit && !g_vka_mm.pass_obj_hit && !g_vka_mm.hit_fly[3].w);
+            vka_minimap_note_draw_wid(KTGL_WID_HEARTS);                 /* on the HUD target, then the banner */
+            (void)sel_box_1080(fb, q[3], 6, 0u, 1u);
+            vka_minimap_note_draw_wid(KTGL_WID_BANNER);
+            (void)sel_box_1080(fb, q[1], 6, 0u, 1u);
+            assert(!vka_minimap_on_hud_target() && !g_vka_mm.pass_obj_hit);   /* the new-mission banner stays on the game screen */
+            vka_minimap_pass_end(1ull, &im);
+            vka_minimap_present();
+        }
+    }
+    /* Entry points vka_draw.c calls; referenced here so the harness compiles them (-Werror=unused-function). */
+    (void)vka_minimap_bind_main; (void)vka_minimap_in_hud_pass; (void)vka_minimap_note_draw_tex;
+    (void)vka_minimap_note_fs_tex; (void)vka_minimap_pass_abort; (void)vka_minimap_trace_blend; (void)vka_minimap_trace_draw;
 }
 
 int main(void) {
+    test_fgui_snapshot_after_composition();
     test_proj_decode();
-    test_pass_462636();
-    test_world_marker_stays();
-    test_speech_popup_stays();
-    test_menu_dim_stops_capture();
-    test_minimap_group_closes();
-    test_terrain_backing_and_camp_bubbles();
-    test_allies_menu_stays();
-    test_left_world_marker_stays();
-    test_backing_edge_and_unknown_ring();
     test_wid_routing_and_stability();
+    test_escort_crop_stays_put_when_marker_pulses();
     test_zero_area_minimap_and_present_reset();
     test_late_centre_plate_keeps_staging();
     test_stream_modes();
-    test_travel_safely_subtitle_stays();
-    test_world_ring_known_by_texture();
-    test_minimap_variant_without_stencil();
+    test_menu_modal_blocks_tagged_and_untagged_scroll();
+    test_menu_modal_opaque_multipass_and_onfirst();
+    test_modal_stencil_stale_rect_and_inactive_meta();
+    test_no_companion_keeps_main_target();
+    test_per_source_masks();
+    test_untagged_never_routes();
+    test_lhud_atlas_by_family();
     {
         uint8_t sa = 1u, da = 0u, oa = 0u, mk = 0x7u;
         assert(vka_hud_override_blend(1u, 6u, 7u, 0u, &sa, &da, &oa, &mk) == 1);
@@ -1154,7 +1173,8 @@ class WarriorsCompanionTests(unittest.TestCase):
         self.assertIn('if (moving) postInvalidateOnAnimation();', view_src)
         self.assertIn('WarriorsCompanionLayout.statusRowAt(', view_src)
         self.assertIn('WarriorsCompanionLayout.headerTabAt(', view_src)
-        self.assertIn('scanLeftHud(', draw_src)
+        self.assertIn('scene.ingestHud(leftHudParts, now)', draw_src)
+        self.assertNotIn('getPixels(', draw_src)
         self.assertIn('c.drawBitmap(b, srcRect, dstF, imgPaint);', draw_src)
         ctrl_src = (JAVA / 'WarriorsCompanionController.java').read_text(encoding='utf-8')
         self.assertNotIn('softenHudDarkBacking', ctrl_src)

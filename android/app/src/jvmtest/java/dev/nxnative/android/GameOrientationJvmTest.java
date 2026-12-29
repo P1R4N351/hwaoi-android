@@ -1,6 +1,6 @@
 package dev.nxnative.android;
 
-/** GameOrientation (the pure rule); prints "ok" */
+/** GameOrientation (the pure rule) and its rotation setting; prints "ok" */
 public final class GameOrientationJvmTest {
     static void check(boolean c, String what) { if (!c) { System.err.println("FAIL: " + what); System.exit(1); } }
 
@@ -14,6 +14,12 @@ public final class GameOrientationJvmTest {
         check(GameOrientation.fixedLandscape(1536, 2048, 2.0f), "tablet 4:3 keeps sensorLandscape");
         check(GameOrientation.fixedLandscape(1198, 2400, 2.0f), "599 dp is a phone");
         check(GameOrientation.fixedLandscape(0, 0, 0f), "unknown size keeps the manifest");
+        // The rotation setting: Automatic never fixes the orientation, Landscape is the old rule
+        check(!GameOrientation.fixedLandscape(1080, 2448, 2.8f, true), "automatic on a phone: no request");
+        check(!GameOrientation.fixedLandscape(1600, 2560, 2.0f, true), "automatic on a tablet: no request");
+        check(GameOrientation.fixedLandscape(1080, 2448, 2.8f, false), "landscape setting on a phone: sensorLandscape");
+        check(!GameOrientation.fixedLandscape(2172, 2352, 3.0f, false), "landscape setting on the inner screen: still none");
+        check(GameOrientation.fixedLandscape(0, 0, 0f, true) == false, "automatic: unknown size is still no request");
 
         System.out.println("ok");
     }

@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: MIT
+// Frame generation without HUD ghosting (vka_fgui.c): LSFG interpolates the game's picture as it was before the HUD was drawn (the pre-HUD snapshot), and this pass puts
+// the real frame's own pixels back wherever its HUD touched them: a pixel whose final colour differs from the pre-HUD snapshot is the HUD's (or under its translucent
+// parts), so the generated frame shows the final frame there and the HUD is never interpolated. All three images hold the same bytes the chain's input copy makes.
+// Rebuilt with: glslc --target-env=vulkan1.1 -O fg_hud_compose.comp -o fg_hud_compose.spv (dm/gfx/vk_android/vka_fgui_spv.h holds the words)
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0, rgba8) uniform image2D gen;              // a generated frame (written where the HUD is)
+layout(binding = 1, rgba8) uniform readonly image2D fin;     // the real frame, HUD drawn
+layout(binding = 2, rgba8) uniform readonly image2D pre;     // the real frame before its HUD
+layout(push_constant) uniform P { ivec2 size; float thr; } p;
+void main() {
+    ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(c, p.size))) return;
+    vec4 f = imageLoad(fin, c), q = imageLoad(pre, c);
+    vec3 d = abs(f.rgb - q.rgb);
+    if (max(d.r, max(d.g, d.b)) > p.thr) imageStore(gen, c, vec4(f.rgb, 1.0));
+}

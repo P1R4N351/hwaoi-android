@@ -80,6 +80,13 @@ if(NX_LSFG)
   list(APPEND GFX_C ${LSFG_C})
 endif()
 
+# The DLSS stand-in (vka_dlss.c: GSR2, FSR 1, the encoding copy; vka_fsr3.c: FSR 3.1) for games that evaluate NVN2's DLSS. -DNX_DLSS=OFF (Gradle -PnxDlss=false) leaves both
+# out for a game that never does (Age of Imprisonment); vka_dlss_off.c answers their entry points with "not done", and the replay's blit scales instead
+option(NX_DLSS "the DLSS stand-in (GSR2, FSR 1, FSR 3.1)" ON)
+if(NOT NX_DLSS)
+  list(REMOVE_ITEM GFX_C ${GFX}/vk_android/vka_dlss.c ${GFX}/vk_android/vka_fsr3.c)
+endif()
+
 # libvpx (VP8 / VP9 movies), as the Makefile builds it: its arm64 configuration is plain NEON C
 file(GLOB_RECURSE VPX_C CONFIGURE_DEPENDS ${TP}/libvpx/*.c)
 add_library(vpx STATIC ${VPX_C})
@@ -90,7 +97,10 @@ target_compile_options(vpx PRIVATE -O2 -w)
 add_library(zstddec STATIC ${TP}/zstd/zstddeclib.c)
 target_compile_options(zstddec PRIVATE -O2 -w -fvisibility=hidden)
 
-# dav1d (AV1 movies, dm/third_party/dav1d): C sources and per-bit-depth wrappers
+# dav1d (AV1 movies, dm/third_party/dav1d): C sources and per-bit-depth wrappers. -DNX_DAV1D=OFF (Gradle -PnxDav1d=false) leaves it out for a game whose movies are not AV1
+# (Age of Imprisonment: VP9, libvpx): dav1d_stub.c answers its entry points, AV1 then plays only on the phone's hardware decoder (hle_movie_av1.c, MediaCodec)
+option(NX_DAV1D "dav1d, the CPU AV1 decoder" ON)
+if(NX_DAV1D)
 file(GLOB DAV1D_C CONFIGURE_DEPENDS ${TP}/dav1d/src/*.c ${TP}/dav1d/config/tmpl/*.c)
 list(FILTER DAV1D_C EXCLUDE REGEX "_tmpl\\.c$")
 list(APPEND DAV1D_C ${TP}/dav1d/src/arm/cpu.c)
@@ -102,6 +112,12 @@ add_library(dav1d STATIC ${DAV1D_C} ${DAV1D_S})
 target_include_directories(dav1d PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/dav1d_config ${TP}/dav1d ${TP}/dav1d/include ${TP}/dav1d/config)
 target_compile_options(dav1d PRIVATE -O2 -w -fvisibility=hidden)
 target_compile_definitions(dav1d PRIVATE _GNU_SOURCE)
+else()
+add_library(dav1d STATIC ${CMAKE_CURRENT_SOURCE_DIR}/dav1d_stub.c)
+target_include_directories(dav1d PRIVATE ${TP}/dav1d/include ${TP}/dav1d/config)
+target_compile_options(dav1d PRIVATE -O2 -fvisibility=hidden)
+target_link_libraries(dav1d PRIVATE log)
+endif()
 
 # One host: target <tgt> with the profile of <game> compiled in. The game profile header, as dm/host/Makefile makes it (game.py header), goes into gen/<game>
 function(nxhost_add tgt game)
@@ -118,7 +134,7 @@ function(nxhost_add tgt game)
   add_dependencies(${tgt} ${tgt}_seed)
   target_include_directories(${tgt} PRIVATE ${GEN}/${game} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
   # DM_NUP_ZSTD: compressed files of a NUP container are decompressed with zstddec (dm/host/nup_image.h)
-  target_compile_definitions(${tgt} PRIVATE _GNU_SOURCE DM_NUP_ZSTD NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG>)
+  target_compile_definitions(${tgt} PRIVATE _GNU_SOURCE DM_NUP_ZSTD NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG> $<$<NOT:$<BOOL:${NX_DLSS}>>:NX_DLSS_OFF>)
   # As the Mac host (-O1 -g -Wall -Wno-unused-function). Hidden visibility: the assembly reaches C symbols with adrp, which a shared library allows only for symbols it binds itself
   # -Wno-format: the host prints uint64_t with %ll* (unsigned long long on Darwin, unsigned long on Linux: the same 64 bits)
   target_compile_options(${tgt} PRIVATE -O1 -g -Wall -Wno-unused-function -Wno-format -fvisibility=hidden)

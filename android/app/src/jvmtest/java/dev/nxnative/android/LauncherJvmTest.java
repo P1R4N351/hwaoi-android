@@ -144,14 +144,10 @@ public final class LauncherJvmTest {
                 "three rows, an original row, two handheld rows, window_fn and none: the phone sizes");
         check(!win.resolutionLive() && win.resolutionLive("1280x720") == null && !l.get(0).resolutionLive(), "window_fn / res_levels and none: not live (the next start)");
         render(win, sc, sc4, fe, l.get(0));
-        // The default frame limit (build.gradle fpsLimitOf, the 16th column): game.tsv fps_limit, 0 without the column, an empty one or a bad value
-        Profile lim = Profile.parse("0400486024DEC000\tO\t0\tx\t\t\t\t\t\t\t\t\t\t\t\t30").get(0);
-        check(lim.fpsLimit == 30 && !lim.decoupled && !lim.drs, "fps_limit column: " + lim.fpsLimit);
-        check(l.get(0).fpsLimit == 0 && Profile.parse("0400486024DEC000\tO\t0\tx\t\t\t\t\t\t\t\t\t\t1\t\t").get(0).fpsLimit == 0
-                && Profile.parse("0400486024DEC000\tO\t0\tx\t\t\t\t\t\t\t\t\t\t\t\tx").get(0).fpsLimit == 0, "no fps_limit: 0");
-        // The DLSS stand-in's Upscaler row (build.gradle dlssOf, the 17th column, after fps_limit): only with "1"
-        check(!l.get(0).dlss && !lim.dlss && Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\t\t\t\t\t\t\t\t1").get(0).dlss
-                && !Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\t\t\t\t\t\t\t1\t").get(0).dlss, "dlss column");
+        // The columns after Game resolution (build.gradle nxProfiles): the GPU timestamp mode, the default window and the module variants (PackCheck)
+        Profile cols = Profile.parse("0400486024DEC000\tO\t0\tx\t\t\t\t\t\t\tsegment\t1280x720\t43=4:3").get(0);
+        check(cols.gpuTs.equals("segment") && cols.window.equals("1280x720") && cols.variants.equals("43=4:3"), "columns 10-12: " + cols.gpuTs + " " + cols.window + " " + cols.variants);
+        check(l.get(0).gpuTs.equals("submission") && l.get(0).window.isEmpty() && l.get(0).variants.isEmpty(), "a line without them: the defaults");
         check(Profile.versionName(0).equals("the base game") && Profile.versionName(458752).equals("update 458752"), "versionName");
         check(Profile.of("040074A01BF12000") != null && Profile.of("0100000000010000") == null, "Profile.of over BuildConfig.NX_PROFILES");
         check(Profile.missing("0100000000010000", "Mario").startsWith("This app version does not include Mario (0100000000010000).") && Profile.missing("040074A01BF12000", null) == null, "Profile.missing");
@@ -180,7 +176,7 @@ public final class LauncherJvmTest {
      */
     static void render(Profile... others) throws IOException {
         String col = "render:720:2048x1152:1280x720:1008:1536=1920x1080/2048=2560x1440:1440";
-        Profile fe = Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\t" + col + "\t\tsubmission\t1920x1080").get(0);
+        Profile fe = Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\t" + col + "\tsubmission\t1920x1080").get(0);
         check(fe.renderCfg() && !fe.hasResolution() && fe.resolutionEnv("1920x1080").isEmpty() && fe.modes() == null, "a render_cfg row: the three rows, not Game resolution");
         for (Profile o : others) check(!o.renderCfg(), "no render_cfg row: no render rows (" + o.resolution + ")");
         // the labels, from the string resources
@@ -258,7 +254,7 @@ public final class LauncherJvmTest {
         check(fe.renderRestartNote(new Profile.Render("original", 100, false), null, s1080, false), "settings, more than 12 GB: 1152p Native needs 2048 MiB");
         check(!fe.renderRestartNote(new Profile.Render("2560x1440", 50, false), null, null, true), "settings: nothing stored before");
         // without an rt_pool row: no pool, never the line
-        Profile np = Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\trender:720:2048x1152:1280x720:::\t\tsubmission\t1920x1080").get(0);
+        Profile np = Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\trender:720:2048x1152:1280x720:::\tsubmission\t1920x1080").get(0);
         check(np.renderCfg() && np.renderPool(s1080, true) == 0 && !np.renderRestartNote(new Profile.Render("2560x1440", 100, false), s1080, null, true)
                 && !np.renderRestartNote(new Profile.Render("2560x1440", 100, false), null, s1080, true), "no rt_pool row: no restart line");
     }

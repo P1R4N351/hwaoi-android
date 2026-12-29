@@ -19,22 +19,6 @@
         <item>Performans</item>
     </string-array>
     <string name="render_restart_note">Bu değişiklik oyun yeniden başlatılınca uygulanır.</string>
-    <string name="cheats_title">Hileler</string>
-    <string name="cheats_caution">Hile değerleri oyun kaydedilirken saklanır.</string>
-    <string name="cheats_on">Oyun içi panelde hile listesi (Genel). Hile değerleri oyun kaydedilirken saklanır</string>
-    <string name="cheats_off">Hile yok</string>
-    <string name="cheats_files_title">Hile dosyaları</string>
-    <string name="cheats_files_note">Oyunun kendi dosyası ve bu oyunun sürümü için içe aktardığınız Atmosphère biçimli dosyalar</string>
-    <string name="cheats_shipped">%1$s (uygulamayla gelir)</string>
-    <string name="cheats_shipped_missing">Oyunun kendi dosyası: bu oyunun paketine eklemek için Yeniden hazırla</string>
-    <string name="cheats_import_file">Hile dosyasını içe aktar…</string>
-    <string name="cheats_export">Hileleri dışa aktar…</string>
-    <string name="cheats_import_zip">Hileleri içe aktar…</string>
-    <string name="cheats_remove">Kaldır</string>
-    <string name="cheats_imported">%1$s içe aktarıldı. Hileleri bir sonraki başlatmadan itibaren oyun içi panelde listelenir.</string>
-    <string name="cheats_refused">İçe aktarılmadı: %1$s</string>
-    <string name="cheats_zip_done">%1$d hile dosyası ve hile anahtarları içe aktarıldı.</string>
-    <string name="cheats_exported">Hileler dışa aktarıldı.</string>
     <string name="settings_language_title">Dil</string>
     <string name="settings_language_system">Sistem varsayılanı (%1$s)</string>
     <string name="common_about">Hakkında</string>
@@ -49,7 +33,6 @@
     <string name="common_defaults_for_all_games">Tüm oyunlar için varsayılanlar</string>
     <string name="common_display">Ekran</string>
     <string name="common_done">Bitti</string>
-    <string name="common_dynamic_resolution">Dinamik çözünürlük</string>
     <string name="common_folders">Klasörler</string>
     <string name="common_frame_rate_cap">Kare hızı sınırı</string>
     <string name="common_fsr_sharpness">FSR keskinliği</string>
@@ -71,8 +54,6 @@
     <string name="common_resolution">Çözünürlük</string>
     <string name="common_rumble">Titreşim</string>
     <string name="common_screen_rotation">Ekran yönü</string>
-    <string name="common_screen_scaling">Ekran ölçekleme</string>
-    <string name="common_screen_sharpness">Ekran keskinliği</string>
     <string name="common_share_log">Günlüğü paylaş</string>
     <string name="common_stop">Durdur</string>
     <string name="common_system">Sistem</string>
@@ -205,14 +186,11 @@
     <string name="settings_while_home_shows_a_game">Ana ekranda bir oyun hazırlanırken</string>
     <string name="settings_xbox_button_label_swap">Xbox düğme etiketi değişimi</string>
     <string name="game_1_player">1 oyuncu</string>
-    <string name="game_3d_scene">3B sahne</string>
     <string name="game_a_game_s_data">Bir oyunun verileri</string>
     <string name="game_a_game_s_pack_and">Bir oyunun paketi ve gölgelendiricileri listenizde durduğu sürece saklanır. Oyun verilerini kaldır… önce neleri alacağını gösterir.</string>
     <string name="game_a_short_pop_in_not">Kısa bir beliriş, takılma değil</string>
-    <string name="game_advanced_for_testers_nwindow_and">Gelişmiş (test edenler için)\npencere ve 3B sahne ayrı</string>
     <string name="game_advanced_switches">Gelişmiş anahtarlar</string>
     <string name="game_android_places_the_threads">Android iş parçacıklarını yerleştirir</string>
-    <string name="game_aspect_ratio">En-boy oranı</string>
     <string name="game_back_from_the_background_paused">Arka plandan dönüşte: dokunana kadar duraklatılır</string>
     <string name="game_back_from_the_background_runs">Arka plandan dönüşte: hemen çalışır</string>
     <string name="game_back_to_the_game">Oyuna dön</string>
@@ -223,11 +201,9 @@
     <string name="game_clear">Temizle</string>
     <string name="game_close_the_panel_back_to">Paneli kapat, oyuna dön</string>
     <string name="game_controller_panel">Kumanda paneli</string>
-    <string name="game_could_not_save_link_play">Link Play ayarları kaydedilemedi.</string>
     <string name="game_details">Ayrıntılar</string>
     <string name="game_don_t_show_this_again">Bunu bir daha gösterme</string>
     <string name="game_download_a_driver_github_releases">Sürücü indir (GitHub sürümleri)</string>
-    <string name="game_draws_every_layer">Her katmanı çizer</string>
     <string name="game_dynamic_rendering">Dinamik çizim</string>
     <string name="game_edit_the_controls_layout">Kontrol düzenini düzenle…</string>
     <string name="game_enter_text">Metin gir</string>
@@ -237,9 +213,7 @@
     <string name="game_frame_generation_lsfg">Kare üretimi (LSFG)</string>
     <string name="game_frames_per_game_frame">Oyun karesi başına kare</string>
     <string name="game_full">" (tam)"</string>
-    <string name="game_full_game_speed">Tam oyun hızı</string>
     <string name="game_full_game_speed_at_low">Düşük kare hızında tam oyun hızı</string>
-    <string name="game_full_vegetation">Tam bitki örtüsü</string>
     <string name="game_game">Oyun</string>
     <string name="game_game_language">Oyun dili</string>
     <string name="game_cover_image">Kapak resmi</string>
@@ -252,30 +226,20 @@
     <string name="game_cover_could_not_be_read">Bu resim okunamadı.</string>
     <string name="game_gpu_driver_takes_effect_at">GPU sürücüsü (bir sonraki oyun başlangıcında etkili olur)</string>
     <string name="game_gpu_timing">GPU zamanlaması</string>
-    <string name="game_hidden_layers_off">Gizli katmanlar kapalı</string>
     <string name="game_hide_advanced">Gelişmiş\'i gizle</string>
-    <string name="game_hold_60_fps">60 fps\'i koru</string>
     <string name="game_hold_60_fps_never_drop">60 fps\'i koru: asla 30\'a düşme, kare bekletme yok</string>
-    <string name="game_host_ipv4_address_optional_port">Ana bilgisayar IPv4 adresi (isteğe bağlı :port)</string>
-    <string name="game_host_room_code_xxxx_xxxx">Ana bilgisayar oda kodu: XXXX-XXXX-XXXX-XXXX</string>
     <string name="game_how_far_the_phone_s">Telefonun jiroskopunun nişanı ne kadar çevireceği; bir sonraki başlangıçtan itibaren</string>
     <string name="game_import_a_library">Kitaplık içe aktar</string>
     <string name="game_install">Kur…</string>
     <string name="game_install_a_driver_zip_with">Sürücü zip dosyası kur (meta.json ile)</string>
     <string name="game_instanced_draws">Örnekli çizimler</string>
-    <string name="game_internet_tailscale">İnternet / Tailscale</string>
-    <string name="game_its_cheats_leave_the_in">Hileleri bir sonraki başlangıçtan itibaren oyun içi panelden kalkar. Oyunun kendi dosyası kalır.</string>
-    <string name="game_join_a_world_hosted_in">Bir PC\'de Recompia ile kurulan bir dünyaya katılın. Ana bilgisayarın IPv4 adresini ve İnternet / Tailscale için oda kodunu girin.</string>
     <string name="game_keep_running">Çalışmaya devam et</string>
     <string name="game_less_cpu_a_pass_on">Qualcomm sürücüsünde geçiş başına daha az CPU</string>
-    <string name="game_link_play">Link Play</string>
     <string name="game_looking_at_the_app_s">Uygulamanın depolaması inceleniyor…</string>
     <string name="game_made_when_first_drawn_may">İlk çizildiğinde oluşturulur: takılabilir</string>
     <string name="game_mode_performance_the_only_shader">Mod: performans (Eden\'in LSFG\'sinin kullandığı tek gölgelendirici kümesi)</string>
-    <string name="game_motion_clarity">Hareket netliği</string>
     <string name="game_motion_estimation_resolution_lower_i">Hareket kestirimi çözünürlüğü (düşük olan daha hızlı)</string>
     <string name="game_motion_sensitivity">Hareket hassasiyeti</string>
-    <string name="game_needs_prepare_again">" · yeniden hazırlanmalı"</string>
     <string name="game_none">Yok</string>
     <string name="game_not_in_this_build_built">Bu sürümde yok (-PnxLsfg=false ile derlendi).</string>
     <string name="game_not_now">Şimdi değil</string>
@@ -319,7 +283,6 @@
     <string name="game_ram_saver_strong">RAM tasarrufu: güçlü</string>
     <string name="game_ram_saver_strong_off">RAM tasarrufu ile aynı</string>
     <string name="game_ram_saver_strong_on">Daha da az RAM: en ince iki doku düzeyi atlanır (bir doku on altıda birini tutar), RAM\'in altıda biri kadar doku önbelleği, aynı anda tek arka plan işlem hattı. RAM tasarrufunu içerir; kare üretimi kendiliğinden açılmaz</string>
-    <string name="game_recommended_for_this_phone">Bu telefon için önerilen</string>
     <string name="game_remove_picked">Seçileni kaldır…</string>
     <string name="game_remove_ticked">İşaretlileri kaldır</string>
     <string name="game_removing">Kaldırılıyor…</string>
@@ -329,7 +292,6 @@
     <string name="game_reset_to_defaults">Varsayılanlara sıfırla</string>
     <string name="game_rumble_the_game_s_vibration">Titreşim (oyunun titreşimi)</string>
     <string name="game_save">Kayıt</string>
-    <string name="game_saved_for_next_time_including">Bir sonraki sefer için kaydedilir, Link Play kapalıyken de. Oyunun bir sonraki başlangıcında uygulanır. Oyunda: PC &gt; Link Play &gt; Yerel bağlantı &gt; Ziyaret et.</string>
     <string name="game_saves">Kayıtlar</string>
     <string name="game_selected">, seçili</string>
     <string name="game_shaders">Gölgelendiriciler</string>
@@ -341,7 +303,6 @@
     <string name="game_shaders_while_playing">Oynarken gölgelendiriciler</string>
     <string name="game_show_hide_button_top_centre">Göster / gizle düğmesi (üst orta)</string>
     <string name="game_show_the_log_over_the">Günlüğü oyunun üzerinde göster</string>
-    <string name="game_skips_layers_drawn_over_later">Sonradan üzerine çizilen katmanları atlar</string>
     <string name="game_stop_the_game">Oyunu durdur</string>
     <string name="game_stop_the_game_2">Oyun durdurulsun mu?</string>
     <string name="game_switch_2_edition">Switch 2 Edition</string>
@@ -351,19 +312,14 @@
     <string name="game_the_game_ends_unsaved_progress">Oyun kapanır; kaydedilmemiş ilerleme kaybolur. Günlük, Günlüğü paylaş için kalır.</string>
     <string name="game_the_game_s_own">Oyunun kendi dosyası</string>
     <string name="game_the_game_will_follow_global">Oyun genel ayarları izleyecek. Ek ortam satırları korunur.</string>
-    <string name="game_the_settings_you_changed_for">Bu oyun için değiştirdiğiniz ve bu telefon için önerisi olan ayarlar öneriyi yeniden alır. Diğer ayarlarınız kalır.</string>
     <string name="game_this_game_picks_its_own">Bu oyun kendi kare hızını seçer</string>
     <string name="game_this_makes_the_whole_shader">Bu, tüm gölgelendirici kümesini bu sürümle yeniden oluşturur. Biraz sürer: telefonu şarjda tutun. Bitene kadar oyun eski gölgelendiricilerle oynanmaya devam eder.</string>
     <string name="game_update_shaders">Gölgelendiricileri güncelle</string>
     <string name="game_update_shaders_2">Gölgelendiriciler güncellensin mi?</string>
-    <string name="game_use_recommended">Önerileni kullan</string>
-    <string name="game_use_the_same_internet_setting">PC ana bilgisayarıyla aynı İnternet ayarını kullanın. Bu açıkken oda kodu gerekir.</string>
     <string name="game_vibrate_on_press">Basınca titret</string>
     <string name="game_what_the_game_s_gpu">Oyunun GPU zaman damgalarının ölçtüğü şey: bölüm başına, dinamik çözünürlüğün gerçek GPU süresini görmesini sağlar</string>
-    <string name="game_window">Pencere</string>
     <string name="game_with_the_device_save">, cihaz kaydıyla birlikte</string>
     <string name="game_xbox_button_labels">Xbox düğme etiketleri</string>
-    <string name="game_your_own_values_stay_change">Kendi değerleriniz kalır: aşağıdaki ayarlardan istediğinizi değiştirin.</string>
     <string name="prepare_build_shaders">Gölgelendiricileri oluştur</string>
     <string name="prepare_copy_and_use">Kopyala ve kullan</string>
     <string name="prepare_copy_the_save">Kayıt kopyalansın mı?</string>
@@ -415,10 +371,7 @@
     <string name="err_what_it_means">Ne anlama geliyor</string>
     <string name="game_performance">Performans</string>
     <string name="game_storage">Depolama</string>
-    <string name="game_recommended">Önerilen</string>
-    <string name="game_custom">Özel</string>
     <string name="game_per_submission">Gönderim başına</string>
-    <string name="game_join_pc_host">PC ana bilgisayarına katıl</string>
     <string name="game_fixed">Sabit</string>
     <string name="home_updates">Güncellemeler</string>
     <string name="settings_pick_another_sound">Başka bir ses seç</string>
@@ -538,9 +491,6 @@
     </plurals>
     <string name="game_game_default_name">Oyun varsayılanı (%1$s)</string>
     <string name="game_gpu_timing_explain">Bölüm başına: oyunun zaman damgaları gerçek GPU süresini görür, böylece dinamik çözünürlüğü uyum sağlayabilir. Gönderim başına: tüm gönderim için tek süre (eski davranış). env.txt içindeki bir DM_NVN_GPU_TS satırı geçerli olur.</string>
-    <string name="game_window_note_tail">Menüler ve metin pencereyi izler. \"Yaklaşık\" işaretli boyutlar tahmindir. 3B resimler, oyun hazırlanırken oyun dosyalarınızdan üretilir.</string>
-    <string name="game_scene_args_explain">3B sahnenin resimdeki payı, oyunun kendi ayarlarıyla belirlenir: yüksek olan daha keskin ve daha yavaştır, menüler ve metin keskin kalır. Boyutlar oyunun çizdiği en yüksek değerlerdir; yük altında dinamik çözünürlüğü bunları düşürür. Bir sonraki başlangıçta uygulanır. env.txt içindeki bir DM_GAME_ARGS_ADD satırı geçerli olur.</string>
-    <string name="game_scene_overlay_explain">3B sahne, yükseltici çıktısının penceredeki ölçeği olarak, yükseltici onu pencereye taşımadan önce: düşük olan daha hızlı ve daha yumuşaktır. Menüler ve metin keskin kalır. Oyun hazırlanırken oyun dosyalarınızdan üretilir; bir sonraki başlangıçta uygulanır. env.txt içindeki bir DM_ROMFS_OVERLAY satırı geçerli olur.</string>
     <string name="game_extra_env_explain">Ana makine için ANAHTAR=DEĞER satırları, satır başına bir tane (# yorum başlatır). env.txt\'den sonra gelir ve onu geçersiz kılar, yalnızca şu oyun için: %1$s</string>
     <string name="err_could_not_save_job">İş kaydedilemedi: %1$s</string>
     <string name="prepare_name_is_ready">%1$s oynamaya hazır.</string>
@@ -576,10 +526,6 @@
     <string name="game_press_lr_hint">%1$s. Her kumandada sırayla L + R\'ye basın: ilki oyuncu 1\'dir. Herkes katılınca katılmış bir kumandada A; oyuncu 1\'de B iptal eder.</string>
     <string name="game_player_n">Oyuncu %1$s</string>
     <string name="err_turn_on_all_files_access">%1$s için Tüm dosyalara erişimi açın, sonra oyunu yeniden başlatın.</string>
-    <plurals name="game_own_and_imported">
-        <item quantity="one">Oyunun kendi dosyası ve %1$d içe aktarılan</item>
-        <item quantity="other">Oyunun kendi dosyası ve %1$d içe aktarılan</item>
-    </plurals>
     <string name="err_save_still_working">%1$s için bir kayıt yedeği veya geri yükleme hâlâ çalışıyor.</string>
     <string name="err_game_running_holds_save">%1$s çalışıyor (kaydını tutuyor): önce durdurun (oyun içi paneli › Oyunu durdur), sonra şunu yapın: %2$s. Oyun kaydını yazıyor olabilir.</string>
     <string name="err_no_save_yet">%1$s için henüz kayıt yok: yedeklenecek bir şey yok.</string>
@@ -700,20 +646,6 @@
         <item>Varsayılan</item>
         <item>Maks</item>
     </string-array>
-    <string-array name="arr_dlss_modes">
-        <item>GSR 2 (pürüzsüz görüntüler)</item>
-        <item>FSR 1 (keskin, hızlı)</item>
-        <item>Bilinear (en hızlı, en yumuşak)</item>
-        <item>FSR 3.1 (keskin, dengeli)</item>
-    </string-array>
-    <string-array name="arr_screen_scale">
-        <item>En yakın komşu</item>
-        <item>Bilinear</item>
-        <item>Bikübik</item>
-        <item>FSR 1</item>
-        <item>SGSR 1</item>
-        <item>Cihaz (güç tasarrufu)</item>
-    </string-array>
     <string-array name="arr_panel_look">
         <item>Küçük</item>
         <item>Normal</item>
@@ -737,23 +669,13 @@
     <string name="err_not_copied">Kopyalanmadı: %1$s. Kopyadan hiçbir şey saklanmaz.</string>
     <string name="game_show_overlay">Bindirmeyi oyunun üzerinde göster</string>
     <string name="game_default_value">Varsayılan (%1$s)</string>
-    <string name="game_recommended_puts_them_back">Önerilen bunları geri getirir.</string>
     <string name="prepare_old_pack_folder_kept">Daha önce seçilen paket klasörü (%1$s) olduğu gibi kalır; oyun artık bunu kullanır.</string>
     <string name="game_environment_lines">Ortam satırları %1$s</string>
     <plurals name="game_n_lines">
         <item quantity="one">%1$d satır: %2$s</item>
         <item quantity="other">%1$d satır: %2$s</item>
     </plurals>
-    <string name="game_experimental">Deneysel</string>
-    <string name="game_never_drops_to_30_less">30\'a düşmez; 60 altında daha az düzgün</string>
-    <string name="game_drops_to_30_when_60">60 tutmazsa 30\'a düşer</string>
-    <string name="game_normal_speed_when_the_frame">Kare hızı düşünce normal hız</string>
-    <string name="game_slows_down_with_the_frame">Kare hızıyla birlikte yavaşlar</string>
-    <string name="game_all_grass_and_foliage">Tüm çimen ve yapraklar</string>
-    <string name="game_less_grass_and_foliage_less">Daha az çimen ve yaprak, daha az GPU işi</string>
-    <string name="game_needs_prepare_again_patches_the">Yeniden hazırlama gerekir: oyunun kodunu yamalar (Depolama › Yeniden hazırla)</string>
     <string name="common_search_every_switch_each_starts">Tüm anahtarlarda ara; her biri Otomatik ile başlar</string>
-    <string name="game_needs_prepare_again_makes_this">Yeniden hazırlama gerekir: bu 3B sahne boyutunu oyun dosyalarınızdan oluşturur (Depolama › Yeniden hazırla)</string>
     <string name="settings_your_sound">Sesiniz</string>
     <string name="home_release_app_only">" · yalnızca sürüm uygulaması"</string>
     <string name="home_not_in_this_build">Bu sürümde yok</string>
@@ -792,7 +714,6 @@
     <string name="game_the_base_game">temel oyun</string>
     <string name="game_handheld">El modu</string>
     <string name="game_docked">Yuvada</string>
-    <string name="game_changed">Değişti</string>
     <string name="game_no_path">yol yok</string>
     <string name="game_the_game_s_pack_with">Oyunun paketi; gölgelendiricileri, geçici dosyaları, günlükleri ve DLC bağlantılarıyla. Oynamak için sonra yeniden hazırlama gerekir; kayıtlar kalır.</string>
     <string name="game_game_data">Oyun verileri</string>
@@ -913,12 +834,10 @@
         <item quantity="one">Siz oynarken %1$,d oluşturuldu</item>
         <item quantity="other">Siz oynarken %1$,d oluşturuldu</item>
     </plurals>
-    <string name="game_turned_on_by">Şu açtı: %1$s</string>
     <plurals name="common_n_set">
         <item quantity="one">%1$d set</item>
         <item quantity="other">%1$d set</item>
     </plurals>
-    <string name="game_recommended_colon">Önerilen: %1$s</string>
     <string name="home_on_n_of_m_items">Açık · %1$d / %2$d öğe</string>
     <string name="home_on_multiplier">Açık · %1$sx</string>
     <string name="game_kept_for_game_resolution">Bu oyun için saklanır (Oyun ayarları › Çözünürlük ile aynı ayar).</string>
@@ -936,12 +855,7 @@
     <string name="home_the_pack_is_for_another">Paket bu oyunun başka bir güncellemesi için. Yeniden hazırla oyunun kodunu yeniden yazar (birkaç dakika; gölgelendiriciler korunur).</string>
     <string name="home_unsupported_version_parts_of_the">Desteklenmeyen sürüm: görüntünün bazı kısımları büyük olasılıkla eksik olur veya başlamayabilir. Oyna önce sorar.</string>
     <string name="home_this_game_has_no_pack_3">Bu oyunun uygun bir paketi yok ve Hazırla\'nın başlayabileceği bir döküm değil. Oyun sayfası › Depolama › Klasörler bir paket seçer, Depolama › Paketi içe aktar… ise başka yerde yapılmış birini getirir.</string>
-    <string name="game_16_9_as_shipped">16:9 (olduğu gibi)</string>
-    <string name="game_sharper">Daha keskin</string>
-    <string name="game_softer">Daha yumuşak</string>
     <string name="game_system_the_phone_s_own">Sistem (telefonun kendi sürücüsü)</string>
-    <string name="game_game_default_its_own_dynamic">Oyun varsayılanı (kendi dinamik çözünürlüğü)</string>
-    <string name="game_advanced_window_and_3d_scene">Gelişmiş: pencere ve 3B sahne ayrı</string>
     <string name="game_system_driver_2">Sistem sürücüsü</string>
     <string name="game_for_testing_and_troubleshooting">Test ve sorun giderme için.</string>
     <string name="game_these_apply_at_the_next">Bunlar bir sonraki başlatmada uygulanır.</string>
@@ -966,8 +880,6 @@
     <string name="game_frame_rate_and_frame_time">Kare hızı ve kare süresi</string>
     <string name="game_drag_a_control_or_the">Bir kontrolü veya görüntüyü sürükleyin; boyutlandırmak için bir kontrolü sıkıştırın</string>
     <string name="game_picture_drag_into_the_black">görüntü: siyah şeritlere sürükleyin</string>
-    <string name="game_temporal_sharpness">Zamansal keskinlik</string>
-    <string name="game_sharpness">Keskinlik</string>
     <string name="game_original">Orijinal</string>
     <string name="game_phone_480p_848x480">Telefon 480p (848x480)</string>
     <string name="game_phone_540p_960x540">Telefon 540p (960x540)</string>
@@ -997,9 +909,6 @@
     <string name="game_lossless_dll_picked_by_hand">Lossless.dll: elle seçildi</string>
     <string name="game_that_file_is_not_a">bu dosya bir Windows DLL\'si değil</string>
     <string name="game_lossless_dll_the_copy_picked">Lossless.dll: daha önce seçilen kopya</string>
-    <string name="game_join_pc_host_same_wi">PC ana bilgisayara katıl - aynı Wi-Fi</string>
-    <string name="game_join_pc_host_internet_tailscale">PC ana bilgisayara katıl - İnternet / Tailscale</string>
-    <string name="game_join_pc_host_needs_setup">PC ana bilgisayara katıl - kurulum gerekli</string>
     <string name="game_the_driver">sürücü</string>
     <string name="game_download">İndir…</string>
     <string name="game_pick_a_zip">Bir zip seç…</string>
@@ -1015,32 +924,17 @@
     <string name="game_chosen_new">seçildi, yeni</string>
     <string name="game_a_save_restore_or_swap">yarıda kalan bir kayıt geri yükleme veya değiştirme önce tamamlandı</string>
     <string name="game_for_every_game_without_its">Kendi eşlemesi olmayan her oyun için, bir sonraki başlatmadan itibaren.</string>
-    <string name="game_needs_prepare_again_tail">" · yeniden hazırlanmalı"</string>
-    <string name="game_drs_between">Pencerenin %1$s ila 100%% oranı arasında</string>
     <string name="game_low_performance_here">" (burada düşük performans)"</string>
     <string name="game_as_in_settings">Ayarlar\'daki gibi: %1$s</string>
     <string name="game_default_settings_value">Varsayılan (Ayarlar: %1$s)</string>
     <string name="game_game_default_dot">Oyun varsayılanı · %1$s</string>
-    <string name="game_recommended_value">Önerilen (%1$s)</string>
-    <string name="game_default_this_games">Varsayılan (bu oyunun: %1$s)</string>
     <string name="game_default_main_screens">Varsayılan (ana ekranınki: %1$s)</string>
-    <string name="game_aspect_native">" (yerel)"</string>
-    <string name="game_aspect_3d_view">" (3B görünüm)"</string>
-    <string name="game_aspect_3d_follows">" (3B görünüm onu izler; HUD ve menüler 16:9 düzenini korur)"</string>
     <string name="game_auto_colon">Otomatik: %1$s</string>
     <string name="game_none_lower">yok</string>
     <string name="game_automatic_paren">" (otomatik)"</string>
     <string name="game_now_fps_capped">Şimdi %1$d fps, %2$d ile sınırlı.</string>
     <string name="game_now_fps_own">Şimdi %1$d fps, oyunun kendisi.</string>
     <string name="settings_n_users_games_start_with">%1$d kullanıcı · oyunlar şununla başlar: %2$s</string>
-    <string name="game_drs_title_native">Dinamik çözünürlük: %1$s (yerel boyut)</string>
-    <string name="game_drs_title_to_100">Dinamik çözünürlük: %1$s ile 100%% arası</string>
-    <string name="game_clarity_steadiest">En kararlı</string>
-    <string name="game_clarity_steady">Kararlı</string>
-    <string name="game_clarity_balanced">Dengeli</string>
-    <string name="game_clarity_clear">Net</string>
-    <string name="game_clarity_clearest">En net</string>
-    <string name="game_clarity_may_flicker">" (çatışmada titreyebilir)"</string>
     <string name="home_added_list">Eklendi: %1$s.</string>
     <string name="home_needs_prepare_list">Hazırlanması gerekiyor: %1$s. Uygun paket bulunamadı: kartındaki Hazırla bu telefonda bir tane yapar (aynı anda tek oyun).</string>
     <string name="home_not_in_version_list">Bu uygulama sürümünde yok: %1$s. Bunları içeren bir sürüm kurun (Ayarlar › Hakkında bu sürümdeki oyunları listeler).</string>
@@ -1093,9 +987,6 @@
     <string name="game_by_touch_swipe_or_back">. Dokunmatikle: sağ kenardan içeri kaydırın veya Geri</string>
     <string name="prepare_copying_progress">%1$s kopyalanıyor: %2$s / %3$s GiB (%4$d %%)\n%5$s\n\nUygulamayı açık tutun. Kopya uygulamanın kendi depolamasına gider, bu yüzden Tüm dosyalara erişim gerekmez.</string>
     <string name="game_turnip_slow_note">Turnip sürücüleri bu oyunu yavaş çalıştırır (düşük performans). 891.14 gibi bir Qualcomm sürücüsü veya Sistem daha hızlıdır.</string>
-    <string name="game_aspect_native_laid_out">" (yerel: kameralar ve menüler %1$s için düzenlenmiş)"</string>
-    <string name="game_hold60_text">Kapalı: oyun 60\'ı tutamadığında konsoldaki gibi 30 fps\'e düşer. Açık: oyun her zaman 60 fps modunda çalışır ve Banana Native kare tutmaz, bu yüzden hiç 30\'a düşmez; kare hızı daha az düzgün olur ve oyun 60\'ın altındayken biraz yavaş çalışır. Yalnızca 60 fps sınırıyla</string>
-    <string name="game_present_only_note">Bu oyun için deneysel: sınır yalnızca görüntünün ne sıklıkla gösterildiğini sınırlar, oyunun kendisini değil. Hatalar bekleyin (örneğin oyunun daha yavaş veya daha hızlı çalışması).</string>
     <string name="prepare_save_default_earlier">" (varsayılan: oyunun yanındaki, önceki bir sürümden kaydınız. Oyunun bir sonraki başlatması onu uygulamanın depolamasına, %1$s, kopyalar ve oradan oynar; bu klasör asla değişmez)"</string>
     <string name="prepare_save_default_in_app_copied">" (varsayılan: uygulamanın depolamasında; %1$s konumundan kopyalandı, o olduğu gibi kalır)."</string>
     <string name="prepare_save_default_in_app">" (varsayılan: uygulamanın depolamasında)."</string>
@@ -1330,30 +1221,6 @@
     <string name="hint_back">Geri</string>
     <string name="hint_tap_move">Oyunu taşımak için bir yere dokun, bırakmak için oyuna dokun</string>
     <string name="home_add_a_game_to_start">Başlamak için bir oyun ekle</string>
-    <string name="game_host_a_world">Dünya barındır</string>
-    <string name="game_host_world_same_wi">Dünya barındır - aynı Wi-Fi</string>
-    <string name="game_host_world_internet">Dünya barındır - İnternet / Tailscale</string>
-    <string name="game_host_world_intro">Diğer oyuncular bu telefonda barındırılan bir dünyaya katılır. Onlar oynarken oyunu açık tut.</string>
-    <string name="game_host_world_address">Bu telefonun adresi:\n%1$s</string>
-    <string name="game_host_world_no_address">Wi-Fi adresi bulunamadı. Önce Wi-Fi\'ye bağlan.</string>
-    <string name="game_host_world_code">Oda kodu: %1$s</string>
-    <string name="game_host_world_new_code">Yeni kod</string>
-    <string name="game_host_world_note">Aynı Wi-Fi\'deki oyuncular adresle katılır. İnternet veya Tailscale üzerinden oda koduna da ihtiyaç duyarlar. Trafik şifrelenmez. Oyunun bir sonraki başlatılışında geçerli olur. Deneysel: henüz iki telefonla denenmedi.</string>
-    <string name="game_mods">Modlar</string>
-    <string name="game_mods_none">Yok</string>
-    <string name="game_mods_on_of">%1$d / %2$d açık</string>
-    <string name="game_mods_on">Açık</string>
-    <string name="game_mods_note">Bir sonraki başlatmada oyunun verilerinin üzerine konan yedek dosyalar; metin veya doku modu ya da çeviri gibi. Oyunun dökümü değişmez. Gölgelendirici dosyalarını değiştiren mod henüz desteklenmiyor.</string>
-    <string name="game_mods_title">Modlar · %1$s</string>
-    <string name="game_mods_import">Mod içe aktar (.zip)…</string>
-    <string name="game_mods_files">%1$d dosya</string>
-    <string name="game_mods_turn_on">Aç</string>
-    <string name="game_mods_turn_off">Kapat</string>
-    <string name="game_mods_remove">Kaldır</string>
-    <string name="game_mods_remove_q">%1$s kaldırılsın mı?</string>
-    <string name="game_mods_remove_note">Modun dosyaları bu telefondan silinir. Oyunun kendi dosyaları kalır.</string>
-    <string name="game_mods_imported">%1$s içe aktarıldı (%2$d dosya). Bir sonraki başlatmada geçerli olur.</string>
-    <string name="game_mods_refused">İçe aktarılmadı: %1$s</string>
     <string name="game_fast_fp16_shader_math">Hızlı FP16 gölgelendirici matematiği</string>
     <string name="game_fp16_on_turnip_faster">Turnip\'te 16 bit yarım duyarlık: daha hızlı gölgelendirme, daha az ısı</string>
     <string name="game_fp16_default_precision">Varsayılan duyarlık</string>

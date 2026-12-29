@@ -77,3 +77,51 @@ Support this port: [README](../../../README.md#support)
 
 - Implemented via `WarriorsCompanionController` + `WarriorsCompanionPresentation` (`FLAG_NOT_FOCUSABLE`) + `CompanionDisplay` PnP matcher + `WarriorsCompanionView` / `WarriorsCompanionDraw` / `WarriorsCompanionModel` backed by `ktgl_companion.h` (`04003F40232DE000` Zonai jade-teal `#5AC8B8` & Secret Stone amber `#E8B84B` theme) and `BifrostBridge` (`AOI_BASE` / `AOI_OPEN`).
 - Live telemetry feeds `nxhost_fps`, `dm_movie_playing()` cutscene auto-dimming, `nxhost_paused()`, `dm_fs_commit_count()` (`DATA.BIN`), `nxhost_companion_pad_peek`, and `nxhost_companion_buttons_set` write-safe 2-step shoulder/combo chords.
+
+## Moragia and flight boss HUD tagging
+
+On the Thor running perf98, two fights stalled with no targetable head and
+health remaining. Disabling DM_KTGL_TAG during the stall did not recover it.
+Restarting the checkpoint with tagging disabled allowed the fight to finish.
+The trace identifies HUD draws only. It cannot establish the collision state
+or prove which hook caused the stall.
+
+The AoI tagger now leaves UI batches intact when a flight weapon panel
+(KTGL_WID_AIR) and PIC_btl_gauge_hp_boss_info_base appear together. It keeps
+reading pane names to detect the end. The bar sustains the bypass while the
+weapon panels hide for a smash. Twelve frames without the bar restore normal
+routing, allowing for observed gaps of up to three missing frames. This also
+affects other flight bosses with the same HUD. Ordinary flight and ground
+bosses retain tagging. The player's DM_KTGL_TAG setting still takes precedence.
+
+To verify on device, enter from the checkpoint with tagging enabled, check
+that only dialogue tags remain during the boss and full routing returns afterward, and confirm
+that Moragia can be defeated. The host test test_flight_boss_batches covers
+batching and automatic recovery.
+
+## Flight dialogue on the companion display
+
+During flight the portrait strip uses stream 3. Stream 4 holds the moving speech bubbles
+together, including their text. In the flight tutorial two speakers can
+appear alongside the portrait strip in one frame. The lower display places
+the bubbles immediately above the strip. The air pointer, weapon panels, sky controls or
+flight-specific dialogue background identify flight, allowing seven intervening frames without a
+signal. On the ground both the portrait strip and bubbles stay on the upper screen.
+
+During a flight boss only dialogue tags pass through at the game's natural
+batch boundaries. No hook requests a flush. To verify, check both the flight
+tutorial and the boss with companion routing enabled. Confirm the upper
+display retains the reticle and lock-on, the lower display has the dialogue,
+and controls return to their normal layout after the boss.
+
+### Contextual action prompts on dual displays
+
+Recorded HUD groups sometimes assigned the lower-screen button guide tag
+to PIC_icon_button_00 and TEXT28_action while PIC_btl_plt_guide_btn_action
+stayed on top. Keep the glyph and caption on top when that plate is a
+direct sibling in NULL_all. Ordinary corner guides still use the lower
+screen. Menu classification takes precedence.
+
+Run t_ktgl_wid for the synthetic pane regression. On Thor, check specials,
+finishers and paired specials with companion routing enabled. Look for the
+letter inside the upper-screen outline throughout each prompt.

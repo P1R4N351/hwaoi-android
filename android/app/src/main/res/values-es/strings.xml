@@ -19,22 +19,6 @@
         <item>Rendimiento</item>
     </string-array>
     <string name="render_restart_note">Este cambio se aplicará al reiniciar el juego.</string>
-    <string name="cheats_title">Trucos</string>
-    <string name="cheats_caution">Los valores con trucos se guardan cuando el juego guarda.</string>
-    <string name="cheats_on">Lista de trucos en el panel del juego (General). Los valores con trucos se guardan cuando el juego guarda</string>
-    <string name="cheats_off">Sin trucos</string>
-    <string name="cheats_files_title">Archivos de trucos</string>
-    <string name="cheats_files_note">El archivo propio del juego y los archivos en formato Atmosphère que importes para la versión de este juego</string>
-    <string name="cheats_shipped">%1$s (incluido en la app)</string>
-    <string name="cheats_shipped_missing">El archivo propio del juego: Preparar de nuevo para añadirlo al paquete de este juego</string>
-    <string name="cheats_import_file">Importar archivo de trucos…</string>
-    <string name="cheats_export">Exportar trucos…</string>
-    <string name="cheats_import_zip">Importar trucos…</string>
-    <string name="cheats_remove">Quitar</string>
-    <string name="cheats_imported">Se importó %1$s. Sus trucos aparecen en el panel del juego desde el próximo inicio.</string>
-    <string name="cheats_refused">No importado: %1$s</string>
-    <string name="cheats_zip_done">Se importaron %1$d archivos de trucos y los interruptores de trucos.</string>
-    <string name="cheats_exported">Trucos exportados.</string>
     <string name="settings_language_title">Idioma</string>
     <string name="settings_language_system">Predeterminado del sistema (%1$s)</string>
     <string name="common_about">Acerca de</string>
@@ -49,7 +33,6 @@
     <string name="common_defaults_for_all_games">Valores para todos los juegos</string>
     <string name="common_display">Pantalla</string>
     <string name="common_done">Hecho</string>
-    <string name="common_dynamic_resolution">Resolución dinámica</string>
     <string name="common_folders">Carpetas</string>
     <string name="common_frame_rate_cap">Límite de fotogramas</string>
     <string name="common_fsr_sharpness">Nitidez de FSR</string>
@@ -71,8 +54,6 @@
     <string name="common_resolution">Resolución</string>
     <string name="common_rumble">Vibración</string>
     <string name="common_screen_rotation">Rotación de pantalla</string>
-    <string name="common_screen_scaling">Escalado de pantalla</string>
-    <string name="common_screen_sharpness">Nitidez de pantalla</string>
     <string name="common_share_log">Compartir registro</string>
     <string name="common_stop">Detener</string>
     <string name="common_system">Sistema</string>
@@ -205,14 +186,11 @@
     <string name="settings_while_home_shows_a_game">Mientras Inicio muestra un juego en preparación</string>
     <string name="settings_xbox_button_label_swap">Intercambio de etiquetas de botones Xbox</string>
     <string name="game_1_player">1 jugador</string>
-    <string name="game_3d_scene">Escena 3D</string>
     <string name="game_a_game_s_data">Datos de un juego</string>
     <string name="game_a_game_s_pack_and">El paquete y los shaders de un juego se conservan mientras esté en tu lista. Quitar datos del juego… muestra antes lo que se elimina.</string>
     <string name="game_a_short_pop_in_not">Una breve aparición de objetos, sin tirones</string>
-    <string name="game_advanced_for_testers_nwindow_and">Avanzado (para pruebas)\nventana y escena 3D por separado</string>
     <string name="game_advanced_switches">Interruptores avanzados</string>
     <string name="game_android_places_the_threads">Android reparte los hilos</string>
-    <string name="game_aspect_ratio">Relación de aspecto</string>
     <string name="game_back_from_the_background_paused">Al volver del segundo plano: en pausa hasta tocar</string>
     <string name="game_back_from_the_background_runs">Al volver del segundo plano: continúa al instante</string>
     <string name="game_back_to_the_game">Volver al juego</string>
@@ -223,11 +201,9 @@
     <string name="game_clear">Borrar</string>
     <string name="game_close_the_panel_back_to">Cerrar el panel y volver al juego</string>
     <string name="game_controller_panel">Panel del mando</string>
-    <string name="game_could_not_save_link_play">No se pudieron guardar los ajustes de Link Play.</string>
     <string name="game_details">Detalles</string>
     <string name="game_don_t_show_this_again">No volver a mostrar</string>
     <string name="game_download_a_driver_github_releases">Descargar un controlador (versiones de GitHub)</string>
-    <string name="game_draws_every_layer">Dibuja todas las capas</string>
     <string name="game_dynamic_rendering">Renderizado dinámico</string>
     <string name="game_edit_the_controls_layout">Editar la disposición de los controles…</string>
     <string name="game_enter_text">Introducir texto</string>
@@ -237,9 +213,7 @@
     <string name="game_frame_generation_lsfg">Generación de fotogramas (LSFG)</string>
     <string name="game_frames_per_game_frame">Fotogramas por fotograma del juego</string>
     <string name="game_full">" (completo)"</string>
-    <string name="game_full_game_speed">Velocidad completa del juego</string>
     <string name="game_full_game_speed_at_low">Velocidad completa del juego con pocos fotogramas</string>
-    <string name="game_full_vegetation">Vegetación completa</string>
     <string name="game_game">Juego</string>
     <string name="game_game_language">Idioma del juego</string>
     <string name="game_cover_image">Imagen de portada</string>
@@ -252,30 +226,20 @@
     <string name="game_cover_could_not_be_read">No se pudo leer esa imagen.</string>
     <string name="game_gpu_driver_takes_effect_at">Controlador de GPU (se aplica al iniciar el juego la próxima vez)</string>
     <string name="game_gpu_timing">Tiempos de GPU</string>
-    <string name="game_hidden_layers_off">Capas ocultas desactivadas</string>
     <string name="game_hide_advanced">Ocultar Avanzado</string>
-    <string name="game_hold_60_fps">Mantener 60 fps</string>
     <string name="game_hold_60_fps_never_drop">Mantener 60 fps: nunca baja a 30, sin retener fotogramas</string>
-    <string name="game_host_ipv4_address_optional_port">Dirección IPv4 del anfitrión (:puerto opcional)</string>
-    <string name="game_host_room_code_xxxx_xxxx">Código de sala del anfitrión: XXXX-XXXX-XXXX-XXXX</string>
     <string name="game_how_far_the_phone_s">Cuánto gira el giroscopio del teléfono la puntería; desde el próximo inicio</string>
     <string name="game_import_a_library">Importar una biblioteca</string>
     <string name="game_install">Instalar…</string>
     <string name="game_install_a_driver_zip_with">Instalar un .zip de controlador (con meta.json)</string>
     <string name="game_instanced_draws">Dibujos instanciados</string>
-    <string name="game_internet_tailscale">Internet / Tailscale</string>
-    <string name="game_its_cheats_leave_the_in">Sus trucos salen del panel del juego desde el próximo inicio. El archivo propio del juego se conserva.</string>
-    <string name="game_join_a_world_hosted_in">Únete a un mundo alojado en Recompia en un PC. Introduce la dirección IPv4 del anfitrión y, para Internet / Tailscale, su código de sala.</string>
     <string name="game_keep_running">Seguir ejecutando</string>
     <string name="game_less_cpu_a_pass_on">Menos CPU por pasada en el controlador de Qualcomm</string>
-    <string name="game_link_play">Link Play</string>
     <string name="game_looking_at_the_app_s">Revisando el almacenamiento de la app…</string>
     <string name="game_made_when_first_drawn_may">Se crean al dibujarse por primera vez: puede haber tirones</string>
     <string name="game_mode_performance_the_only_shader">Modo: rendimiento (el único conjunto de shaders que usa LSFG de Eden)</string>
-    <string name="game_motion_clarity">Claridad de movimiento</string>
     <string name="game_motion_estimation_resolution_lower_i">Resolución de estimación de movimiento (menor es más rápido)</string>
     <string name="game_motion_sensitivity">Sensibilidad de movimiento</string>
-    <string name="game_needs_prepare_again">" · necesita Preparar de nuevo"</string>
     <string name="game_none">Ninguno</string>
     <string name="game_not_in_this_build_built">No está en esta compilación (compilada con -PnxLsfg=false).</string>
     <string name="game_not_now">Ahora no</string>
@@ -319,7 +283,6 @@
     <string name="game_ram_saver_strong">Ahorro de RAM: fuerte</string>
     <string name="game_ram_saver_strong_off">Igual que el ahorro de RAM</string>
     <string name="game_ram_saver_strong_on">Aún menos RAM: se omiten los dos niveles más finos de textura (una textura conserva una dieciseisava parte), caché de texturas de una sexta parte de la RAM, una canalización en segundo plano a la vez. Incluye el ahorro de RAM; la generación de fotogramas no se activa sola</string>
-    <string name="game_recommended_for_this_phone">Recomendado para este teléfono</string>
     <string name="game_remove_picked">Quitar lo elegido…</string>
     <string name="game_remove_ticked">Quitar lo marcado</string>
     <string name="game_removing">Quitando…</string>
@@ -329,7 +292,6 @@
     <string name="game_reset_to_defaults">Restablecer valores predeterminados</string>
     <string name="game_rumble_the_game_s_vibration">Vibración (la del juego)</string>
     <string name="game_save">Guardar</string>
-    <string name="game_saved_for_next_time_including">Se guarda para la próxima vez, también con Link Play desactivado. Se aplica en el próximo inicio del juego. En el juego: PC &gt; Link Play &gt; Conexión local &gt; Visitar.</string>
     <string name="game_saves">Partidas</string>
     <string name="game_selected">, seleccionado</string>
     <string name="game_shaders">Shaders</string>
@@ -341,7 +303,6 @@
     <string name="game_shaders_while_playing">Shaders mientras juegas</string>
     <string name="game_show_hide_button_top_centre">Botón mostrar / ocultar (arriba al centro)</string>
     <string name="game_show_the_log_over_the">Mostrar el registro sobre el juego</string>
-    <string name="game_skips_layers_drawn_over_later">Omite capas que se tapan después</string>
     <string name="game_stop_the_game">Detener el juego</string>
     <string name="game_stop_the_game_2">¿Detener el juego?</string>
     <string name="game_switch_2_edition">Switch 2 Edition</string>
@@ -351,19 +312,14 @@
     <string name="game_the_game_ends_unsaved_progress">El juego termina; se pierde el progreso sin guardar. El registro se conserva para Compartir registro.</string>
     <string name="game_the_game_s_own">El propio del juego</string>
     <string name="game_the_game_will_follow_global">El juego seguirá los ajustes globales. Las líneas de entorno adicional se conservan.</string>
-    <string name="game_the_settings_you_changed_for">Los ajustes que cambiaste para este juego y que tienen una recomendación para este teléfono vuelven a tomarla. Tus demás ajustes se conservan.</string>
     <string name="game_this_game_picks_its_own">Este juego elige sus propios fotogramas por segundo</string>
     <string name="game_this_makes_the_whole_shader">Esto vuelve a crear todo el conjunto de shaders con esta versión. Tarda un rato: mantén el teléfono cargando. El juego sigue con sus shaders anteriores hasta que termine.</string>
     <string name="game_update_shaders">Actualizar shaders</string>
     <string name="game_update_shaders_2">¿Actualizar shaders?</string>
-    <string name="game_use_recommended">Usar lo recomendado</string>
-    <string name="game_use_the_same_internet_setting">Usa el mismo ajuste de Internet que el anfitrión del PC. Con esto activado se requiere un código de sala.</string>
     <string name="game_vibrate_on_press">Vibrar al pulsar</string>
     <string name="game_what_the_game_s_gpu">Lo que miden las marcas de tiempo de GPU del juego: por segmento deja que su resolución dinámica vea el tiempo real de GPU</string>
-    <string name="game_window">Ventana</string>
     <string name="game_with_the_device_save">, con la partida del dispositivo</string>
     <string name="game_xbox_button_labels">Etiquetas de botones Xbox</string>
-    <string name="game_your_own_values_stay_change">Tus propios valores se conservan: cambia cualquier ajuste de abajo.</string>
     <string name="prepare_build_shaders">Crear shaders</string>
     <string name="prepare_copy_and_use">Copiar y usar</string>
     <string name="prepare_copy_the_save">¿Copiar la partida?</string>
@@ -415,10 +371,7 @@
     <string name="err_what_it_means">Qué significa</string>
     <string name="game_performance">Rendimiento</string>
     <string name="game_storage">Almacenamiento</string>
-    <string name="game_recommended">Recomendado</string>
-    <string name="game_custom">Personalizado</string>
     <string name="game_per_submission">Por envío</string>
-    <string name="game_join_pc_host">Unirse al anfitrión del PC</string>
     <string name="game_fixed">Fijo</string>
     <string name="home_updates">Actualizaciones</string>
     <string name="settings_pick_another_sound">Elegir otro sonido</string>
@@ -540,9 +493,6 @@
     </plurals>
     <string name="game_game_default_name">Predeterminado del juego (%1$s)</string>
     <string name="game_gpu_timing_explain">Por segmento: las marcas de tiempo del juego ven el tiempo real de GPU, así su resolución dinámica puede adaptarse. Por envío: un solo tiempo para todo el envío (el comportamiento anterior). Una línea DM_NVN_GPU_TS en env.txt tiene prioridad.</string>
-    <string name="game_window_note_tail">Los menús y el texto siguen la ventana. Los tamaños marcados como aproximados son estimaciones. Las imágenes 3D se crean a partir de los archivos de tu juego cuando se prepara.</string>
-    <string name="game_scene_args_explain">La escena 3D como proporción de la imagen, definida con los propios ajustes del juego: más es más nítido y más lento, los menús y el texto siguen nítidos. Los tamaños son lo máximo que dibuja el juego; con carga, su resolución dinámica los reduce. Se aplica en el próximo inicio. Una línea DM_GAME_ARGS_ADD en env.txt tiene prioridad.</string>
-    <string name="game_scene_overlay_explain">La escena 3D como escala de la salida del escalador de la ventana, antes de que el escalador la lleve a la ventana: menos es más rápido y más suave. Los menús y el texto siguen nítidos. Se crea a partir de los archivos de tu juego al prepararlo; se aplica en el próximo inicio. Una línea DM_ROMFS_OVERLAY en env.txt tiene prioridad.</string>
     <string name="game_extra_env_explain">Líneas CLAVE=VALOR para el host, una por línea (# inicia un comentario). Van después de env.txt y tienen prioridad sobre él, solo para %1$s.</string>
     <string name="err_could_not_save_job">No se pudo guardar la tarea: %1$s</string>
     <string name="prepare_name_is_ready">%1$s está listo para jugar.</string>
@@ -578,11 +528,6 @@
     <string name="game_press_lr_hint">%1$s. Pulsa L + R en cada mando por turno: el primero es el jugador 1. A en un mando ya unido cuando todos estén dentro; B en el jugador 1 cancela.</string>
     <string name="game_player_n">Jugador %1$s</string>
     <string name="err_turn_on_all_files_access">Activa el acceso a Todos los archivos para %1$s y vuelve a iniciar el juego.</string>
-    <plurals name="game_own_and_imported">
-        <item quantity="one">El propio del juego y %1$d importado</item>
-        <item quantity="many">El propio del juego y %1$d importados</item>
-        <item quantity="other">El propio del juego y %1$d importados</item>
-    </plurals>
     <string name="err_save_still_working">Una copia o restauración de partidas de %1$s sigue en curso.</string>
     <string name="err_game_running_holds_save">%1$s se está ejecutando (mantiene su partida): deténlo primero (su panel del juego › Detener el juego) y luego %2$s. Puede que el juego esté escribiendo su partida.</string>
     <string name="err_no_save_yet">%1$s aún no tiene partida: nada que copiar.</string>
@@ -703,20 +648,6 @@
         <item>Predeterminado</item>
         <item>Máximo</item>
     </string-array>
-    <string-array name="arr_dlss_modes">
-        <item>GSR 2 (imágenes suaves)</item>
-        <item>FSR 1 (nítido, rápido)</item>
-        <item>Bilineal (el más rápido, el más suave)</item>
-        <item>FSR 3.1 (nítido, estable)</item>
-    </string-array>
-    <string-array name="arr_screen_scale">
-        <item>Vecino más cercano</item>
-        <item>Bilineal</item>
-        <item>Bicúbico</item>
-        <item>FSR 1</item>
-        <item>SGSR 1</item>
-        <item>Dispositivo (ahorro de energía)</item>
-    </string-array>
     <string-array name="arr_panel_look">
         <item>Pequeño</item>
         <item>Normal</item>
@@ -740,7 +671,6 @@
     <string name="err_not_copied">No copiado: %1$s. No se conserva nada de la copia.</string>
     <string name="game_show_overlay">Mostrar la superposición sobre el juego</string>
     <string name="game_default_value">Predeterminado (%1$s)</string>
-    <string name="game_recommended_puts_them_back">Recomendado los restablece.</string>
     <string name="prepare_old_pack_folder_kept">La carpeta de paquete elegida antes (%1$s) se conserva como estaba; el juego usa ahora esta.</string>
     <string name="game_environment_lines">Líneas de entorno %1$s</string>
     <plurals name="game_n_lines">
@@ -748,16 +678,7 @@
         <item quantity="many">%1$d de líneas: %2$s</item>
         <item quantity="other">%1$d líneas: %2$s</item>
     </plurals>
-    <string name="game_experimental">Experimental</string>
-    <string name="game_never_drops_to_30_less">Nunca baja a 30; menos uniforme por debajo de 60</string>
-    <string name="game_drops_to_30_when_60">Baja a 30 cuando no se mantienen los 60</string>
-    <string name="game_normal_speed_when_the_frame">Velocidad normal cuando baja la tasa de fotogramas</string>
-    <string name="game_slows_down_with_the_frame">Va más lento con la tasa de fotogramas</string>
-    <string name="game_all_grass_and_foliage">Toda la hierba y el follaje</string>
-    <string name="game_less_grass_and_foliage_less">Menos hierba y follaje, menos trabajo de GPU</string>
-    <string name="game_needs_prepare_again_patches_the">Requiere Preparar de nuevo: modifica el código del juego (Almacenamiento › Preparar de nuevo)</string>
     <string name="common_search_every_switch_each_starts">Busca en todos los interruptores; cada uno empieza en Auto</string>
-    <string name="game_needs_prepare_again_makes_this">Requiere Preparar de nuevo: crea este tamaño de escena 3D a partir de los archivos de tu juego (Almacenamiento › Preparar de nuevo)</string>
     <string name="settings_your_sound">Tu sonido</string>
     <string name="home_release_app_only">" · solo en la app de versión final"</string>
     <string name="home_not_in_this_build">No está en esta versión</string>
@@ -796,7 +717,6 @@
     <string name="game_the_base_game">el juego base</string>
     <string name="game_handheld">Portátil</string>
     <string name="game_docked">Sobremesa</string>
-    <string name="game_changed">Cambiado</string>
     <string name="game_no_path">sin ruta</string>
     <string name="game_the_game_s_pack_with">El paquete del juego con sus shaders, archivos temporales, registros y enlaces de DLC. Después, jugar requiere Preparar de nuevo; las partidas se conservan.</string>
     <string name="game_game_data">Datos del juego</string>
@@ -918,13 +838,11 @@
         <item quantity="many">%1$,d de creados mientras juegas</item>
         <item quantity="other">%1$,d creados mientras juegas</item>
     </plurals>
-    <string name="game_turned_on_by">Activado por %1$s</string>
     <plurals name="common_n_set">
         <item quantity="one">%1$d conjunto</item>
         <item quantity="many">%1$d de conjuntos</item>
         <item quantity="other">%1$d conjuntos</item>
     </plurals>
-    <string name="game_recommended_colon">Recomendado: %1$s</string>
     <string name="home_on_n_of_m_items">Activado · %1$d de %2$d elementos</string>
     <string name="home_on_multiplier">Activado · %1$sx</string>
     <string name="game_kept_for_game_resolution">Se guarda para este juego (el mismo ajuste que Ajustes del juego › Resolución).</string>
@@ -942,12 +860,7 @@
     <string name="home_the_pack_is_for_another">El paquete es de otra actualización de este juego. Preparar de nuevo reescribe el código del juego (unos minutos; los shaders se conservan).</string>
     <string name="home_unsupported_version_parts_of_the">Versión no compatible: probablemente falten partes de la imagen, o puede que no inicie. Jugar pregunta antes.</string>
     <string name="home_this_game_has_no_pack_3">Este juego no tiene un paquete que encaje, y no es un volcado desde el que Preparar pueda empezar. Página del juego › Almacenamiento › Carpetas elige un paquete, o Almacenamiento › Importar paquete… trae uno hecho en otro sitio.</string>
-    <string name="game_16_9_as_shipped">16:9 (de fábrica)</string>
-    <string name="game_sharper">Más nítido</string>
-    <string name="game_softer">Más suave</string>
     <string name="game_system_the_phone_s_own">Sistema (el controlador propio del móvil)</string>
-    <string name="game_game_default_its_own_dynamic">Predeterminado del juego (su propia resolución dinámica)</string>
-    <string name="game_advanced_window_and_3d_scene">Avanzado: ventana y escena 3D por separado</string>
     <string name="game_system_driver_2">Controlador del sistema</string>
     <string name="game_for_testing_and_troubleshooting">Para pruebas y resolución de problemas.</string>
     <string name="game_these_apply_at_the_next">Se aplican al próximo inicio.</string>
@@ -972,8 +885,6 @@
     <string name="game_frame_rate_and_frame_time">Tasa de fotogramas y tiempo por fotograma</string>
     <string name="game_drag_a_control_or_the">Arrastra un control o la imagen; pellizca un control para cambiar su tamaño</string>
     <string name="game_picture_drag_into_the_black">imagen: arrastra a las barras negras</string>
-    <string name="game_temporal_sharpness">Nitidez temporal</string>
-    <string name="game_sharpness">Nitidez</string>
     <string name="game_original">Original</string>
     <string name="game_phone_480p_848x480">Móvil 480p (848x480)</string>
     <string name="game_phone_540p_960x540">Móvil 540p (960x540)</string>
@@ -1003,9 +914,6 @@
     <string name="game_lossless_dll_picked_by_hand">Lossless.dll: elegido a mano</string>
     <string name="game_that_file_is_not_a">ese archivo no es una DLL de Windows</string>
     <string name="game_lossless_dll_the_copy_picked">Lossless.dll: la copia elegida antes</string>
-    <string name="game_join_pc_host_same_wi">Unirse al anfitrión PC - misma Wi-Fi</string>
-    <string name="game_join_pc_host_internet_tailscale">Unirse al anfitrión PC - Internet / Tailscale</string>
-    <string name="game_join_pc_host_needs_setup">Unirse al anfitrión PC - requiere configuración</string>
     <string name="game_the_driver">el controlador</string>
     <string name="game_download">Descargar…</string>
     <string name="game_pick_a_zip">Elegir un zip…</string>
@@ -1021,32 +929,17 @@
     <string name="game_chosen_new">elegido, nuevo</string>
     <string name="game_a_save_restore_or_swap">una restauración o cambio de partida que se había detenido se terminó primero</string>
     <string name="game_for_every_game_without_its">Para todos los juegos sin asignación propia, desde su próximo inicio.</string>
-    <string name="game_needs_prepare_again_tail">" · necesita Preparar de nuevo"</string>
-    <string name="game_drs_between">Entre el %1$s y el 100%% de la ventana</string>
     <string name="game_low_performance_here">" (bajo rendimiento aquí)"</string>
     <string name="game_as_in_settings">Como en Ajustes: %1$s</string>
     <string name="game_default_settings_value">Predeterminado (Ajustes: %1$s)</string>
     <string name="game_game_default_dot">Predeterminado del juego · %1$s</string>
-    <string name="game_recommended_value">Recomendado (%1$s)</string>
-    <string name="game_default_this_games">Predeterminado (de este juego: %1$s)</string>
     <string name="game_default_main_screens">Predeterminado (el de la pantalla principal: %1$s)</string>
-    <string name="game_aspect_native">" (nativo)"</string>
-    <string name="game_aspect_3d_view">" (vista 3D)"</string>
-    <string name="game_aspect_3d_follows">" (la vista 3D lo sigue; el HUD y los menús mantienen su diseño 16:9)"</string>
     <string name="game_auto_colon">Auto: %1$s</string>
     <string name="game_none_lower">ninguno</string>
     <string name="game_automatic_paren">" (automático)"</string>
     <string name="game_now_fps_capped">Ahora %1$d fps, limitado a %2$d.</string>
     <string name="game_now_fps_own">Ahora %1$d fps, los propios del juego.</string>
     <string name="settings_n_users_games_start_with">%1$d usuarios · los juegos empiezan con %2$s</string>
-    <string name="game_drs_title_native">Resolución dinámica: %1$s (tamaño nativo)</string>
-    <string name="game_drs_title_to_100">Resolución dinámica: %1$s a 100%%</string>
-    <string name="game_clarity_steadiest">Lo más estable</string>
-    <string name="game_clarity_steady">Estable</string>
-    <string name="game_clarity_balanced">Equilibrado</string>
-    <string name="game_clarity_clear">Nítido</string>
-    <string name="game_clarity_clearest">Lo más nítido</string>
-    <string name="game_clarity_may_flicker">" (puede parpadear en combate)"</string>
     <string name="home_added_list">Añadido: %1$s.</string>
     <string name="home_needs_prepare_list">Necesita Preparar: %1$s. No se encontró ningún paquete que encaje: Preparar en su tarjeta crea uno en este móvil (un juego a la vez).</string>
     <string name="home_not_in_version_list">No está en esta versión de la app: %1$s. Instala una versión que los incluya (Ajustes › Acerca de lista los juegos de esta).</string>
@@ -1100,9 +993,6 @@
     <string name="game_by_touch_swipe_or_back">. Con el táctil: desliza desde el borde derecho, o Atrás</string>
     <string name="prepare_copying_progress">Copiando %1$s: %2$s de %3$s GiB (%4$d %%)\n%5$s\n\nMantén la app abierta. La copia va al almacenamiento propio de la app, así que no necesita acceso a todos los archivos.</string>
     <string name="game_turnip_slow_note">Los controladores Turnip ejecutan este juego despacio (bajo rendimiento). Un controlador de Qualcomm, como 891.14, o Sistema es más rápido.</string>
-    <string name="game_aspect_native_laid_out">" (nativo: cámaras y menús dispuestos para %1$s)"</string>
-    <string name="game_hold60_text">Desactivado: el juego baja a 30 fps cuando no puede mantener 60, como en la consola. Activado: el juego siempre ejecuta su modo de 60 fps y Banana Native no retiene fotogramas, así que nunca baja a 30; la tasa de fotogramas es menos uniforme y el juego va algo más lento por debajo de 60. Solo con el límite de 60 fps</string>
-    <string name="game_present_only_note">Experimental para este juego: el límite solo limita la frecuencia con que se muestra la imagen, no el juego en sí. Espera errores (por ejemplo, el juego yendo más lento o más rápido).</string>
     <string name="prepare_save_default_earlier">" (predeterminada: tu partida de una versión anterior, junto al juego. El próximo inicio del juego la copia al almacenamiento de la app, %1$s, y la juega desde allí; esta carpeta nunca se modifica)"</string>
     <string name="prepare_save_default_in_app_copied">" (predeterminada: en el almacenamiento de la app; copiada de %1$s, que se conserva tal como estaba)."</string>
     <string name="prepare_save_default_in_app">" (predeterminada: en el almacenamiento de la app)."</string>
@@ -1337,30 +1227,6 @@
     <string name="hint_back">Atrás</string>
     <string name="hint_tap_move">Toca un lugar para mover el juego allí, toca el juego para soltarlo</string>
     <string name="home_add_a_game_to_start">Añade un juego para empezar</string>
-    <string name="game_host_a_world">Alojar un mundo</string>
-    <string name="game_host_world_same_wi">Alojar un mundo - misma Wi-Fi</string>
-    <string name="game_host_world_internet">Alojar un mundo - Internet / Tailscale</string>
-    <string name="game_host_world_intro">Otros jugadores se unen a un mundo alojado en este teléfono. Mantén el juego abierto mientras juegan.</string>
-    <string name="game_host_world_address">Dirección de este teléfono:\n%1$s</string>
-    <string name="game_host_world_no_address">No se encontró ninguna dirección Wi-Fi. Conéctate primero a una red Wi-Fi.</string>
-    <string name="game_host_world_code">Código de sala: %1$s</string>
-    <string name="game_host_world_new_code">Nuevo código</string>
-    <string name="game_host_world_note">Los jugadores de la misma Wi-Fi se unen con la dirección. Por Internet o Tailscale también necesitan el código de sala. El tráfico no está cifrado. Se aplica en el próximo inicio del juego. Experimental: aún no probado con dos teléfonos.</string>
-    <string name="game_mods">Mods</string>
-    <string name="game_mods_none">Ninguno</string>
-    <string name="game_mods_on_of">%1$d de %2$d activados</string>
-    <string name="game_mods_on">Activado</string>
-    <string name="game_mods_note">Archivos de reemplazo sobre los datos del juego en el próximo inicio, como un mod de texto o texturas o una traducción. El volcado del juego no se modifica. Aún no se admite un mod que reemplace archivos de shaders.</string>
-    <string name="game_mods_title">Mods · %1$s</string>
-    <string name="game_mods_import">Importar mod (.zip)…</string>
-    <string name="game_mods_files">%1$d archivos</string>
-    <string name="game_mods_turn_on">Activar</string>
-    <string name="game_mods_turn_off">Desactivar</string>
-    <string name="game_mods_remove">Quitar</string>
-    <string name="game_mods_remove_q">¿Quitar %1$s?</string>
-    <string name="game_mods_remove_note">Los archivos del mod se borran de este teléfono. Los archivos del juego se conservan.</string>
-    <string name="game_mods_imported">Importado %1$s (%2$d archivos). Se aplica en el próximo inicio.</string>
-    <string name="game_mods_refused">No importado: %1$s</string>
     <string name="game_fast_fp16_shader_math">Matemáticas de sombreado FP16 rápidas</string>
     <string name="game_fp16_on_turnip_faster">Media precisión de 16 bits en Turnip: sombreado más rápido y menos calor</string>
     <string name="game_fp16_default_precision">Precisión predeterminada</string>

@@ -1456,6 +1456,8 @@ static uint8_t *cmd_alloc(cmd_t *o, uint32_t size) { return cmd_alloc_keep(o, si
 // 8-byte BEGIN on each of several hundred recordings a model came out a 4 KB page over its resource size table entry
 static _Atomic int g_dm_wid_active;
 static __thread uint8_t t_dm_cur_wid;
+static __thread uint32_t t_dm_cur_pane_id;
+void dm_nvn_set_pane_id(uint32_t id) { t_dm_cur_pane_id = id; }
 void dm_nvn_enable_wid(void) { atomic_store_explicit(&g_dm_wid_active, 1, memory_order_release); }
 void dm_nvn_set_wid(uint8_t w) { t_dm_cur_wid = w; }
 uint8_t dm_nvn_cur_wid(void) { return t_dm_cur_wid; }
@@ -1463,7 +1465,7 @@ NVN(nvnCommandBufferBeginRecording, void, NVNcommandBuffer *c) {
     cmd_t *o = CB(c);
     if (o->recording) LOG("[RED] BeginRecording re-entered");
     o->recording = 2;   // 2: recording, no command yet (cmd_alloc sets begin)
-    o->last_wid = 0xffu;
+    o->last_wid = 0xffu; o->last_pane_id = UINT32_MAX;
 }
 NVN(nvnCommandBufferEndRecording, NVNcommandHandle, NVNcommandBuffer *c) {
     cmd_t *o = CB(c);
@@ -1474,7 +1476,7 @@ NVN(nvnCommandBufferEndRecording, NVNcommandHandle, NVNcommandBuffer *c) {
 NVN(nvnCommandBufferIsRecording, NVNboolean, const NVNcommandBuffer *c) { return ((const cmd_t *)c)->recording != 0; }
 NVN(nvnCommandBufferCopyCommands, void, NVNcommandBuffer *c, int n, const NVNcommandHandle *h) {
     for (int i = 0; i < n; i++) { uint8_t *p = cmd_alloc(CB(c), 16); put_hdr(p, OP_CALL, 16); memcpy(p + 8, &h[i], 8); }
-    CB(c)->last_wid = 0xffu;
+    CB(c)->last_wid = 0xffu; CB(c)->last_pane_id = UINT32_MAX;
 }
 NVN(nvnCommandBufferSignalEvent, void, NVNcommandBuffer *c, const NVNevent *e, NVNeventSignalMode m, NVNeventSignalLocation loc, int flags, uint32_t v) {
     (void)loc; (void)flags;
@@ -1518,9 +1520,10 @@ static void *rec(NVNcommandBuffer *c, uint32_t op, size_t payload) {
 static inline void rec_ui_tag(NVNcommandBuffer *c) {
     if (!atomic_load_explicit(&g_dm_wid_active, memory_order_relaxed)) return;
     cmd_t *o = CB(c); uint8_t w = t_dm_cur_wid;
-    if (o->last_wid == w) return;
-    o->last_wid = w;
-    *REC(c, OP_UI_TAG, p_ui_tag) = (p_ui_tag){w, 0u};
+    uint32_t pane_id = t_dm_cur_pane_id;
+    if (o->last_wid == w && o->last_pane_id == pane_id) return;
+    o->last_wid = w; o->last_pane_id = pane_id;
+    *REC(c, OP_UI_TAG, p_ui_tag) = (p_ui_tag){w, pane_id};
 }
 
 // Binding records with arrays are allocated by the actual count: prefix fields + n elements (the replay side reads only the first n). Previously they were recorded at fixed length for the maximum count (bind vertex buffers 272 bytes, bind textures / samplers 280 bytes,
@@ -1557,7 +1560,7 @@ static int ktgl_chunk(uint64_t fp, uint64_t kc[4], uint64_t *ra, int max) {
 
 // The widget tag of a draw, from the game's record side to the replay (vka_minimap.h): which display-list chunk the draw came
 // from and where in it. Keyed by the draw's vertex uniform blocks, which the game allocates one per draw per frame.
-// DM_KTGL_TAG=1 (live) turns the record side on; off, the table stays empty and lookups miss.
+// DM_KTGL_TAG=1 with DM_VK_MM_TRACE active turns the record side on; off, the table stays empty and lookups miss.
 enum { KT_N = 16384 };
 static struct { _Atomic uint64_t key; uint64_t chunk; uint32_t off, len; } g_kt[KT_N];
 static void ktgl_tag_put(uint64_t ubo, const uint64_t kc[4]) {
@@ -1605,7 +1608,7 @@ static void ktgl_dump(const uint64_t kc[4], int cnt) {
 }
 
 // DM_NVN_DRAW_BT=<n> (diagnostic, live): the next n recorded draws log their count, uniform blocks, display-list chunk and the
-// return addresses above the NVN call. DM_KTGL_TAG=1: every draw's chunk is tagged for the replay.
+// return addresses above the NVN call. Chunk attribution is diagnostic and independent of HUD routing.
 static void rec_draw_bt(int cnt) {
     static uint32_t tick; static int left, tag, dump; static char last[16];
     if ((tick++ & 255u) == 0u) {
@@ -1613,7 +1616,8 @@ static void rec_draw_bt(int cnt) {
         if (!e || !*e) last[0] = 0;
         else if (strncmp(e, last, sizeof last - 1)) { snprintf(last, sizeof last, "%s", e); left = atoi(e); }
         const char *t = getenv("DM_KTGL_TAG");
-        tag = t && *t == '1';
+        const char *trace = t && *t == '1' ? getenv("DM_VK_MM_TRACE") : NULL;
+        tag = trace && atoi(trace) > 0;
         const char *du = getenv("DM_KTGL_DUMP");
         dump = du && *du;
     }
@@ -2129,7 +2133,7 @@ __attribute__((weak)) void dm_thread_cpu(char *out, size_t n, double secs) { (vo
 void mtl_res_stats(char *out, size_t n);
 void mtl_barrier_stats(uint64_t *skip, uint64_t *full);
 extern uint32_t mtl_present_qos(void);
-static uint64_t g_frame;
+static _Atomic uint64_t g_frame;  // Also sampled by KTGL producer and replay threads.
 static uint64_t g_acq_wait_ns, g_pq_wait_ns;   // Accumulated display-link wait / wait for the present queue to return inside acquire, recorded per frame at present (there can be several acquires within one frame)
 static uint64_t g_fs_start, g_fs_wait;   // frame step (fstep_tick): when the first acquire after a present returned (the frame's start, 0 = none yet), and its pacing wait
 uint64_t dm_nvn_frame_count(void) { return g_frame; }

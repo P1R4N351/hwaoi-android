@@ -19,22 +19,6 @@
         <item>성능</item>
     </string-array>
     <string name="render_restart_note">이 변경 사항은 게임을 다시 시작하면 적용돼요.</string>
-    <string name="cheats_title">치트</string>
-    <string name="cheats_caution">치트로 바꾼 값은 게임이 저장할 때 함께 저장돼요.</string>
-    <string name="cheats_on">게임 내 패널(일반)에 치트 목록이 있어요. 치트로 바꾼 값은 게임이 저장할 때 함께 저장돼요</string>
-    <string name="cheats_off">치트 없음</string>
-    <string name="cheats_files_title">치트 파일</string>
-    <string name="cheats_files_note">게임 자체 파일과, 이 게임 빌드용으로 가져온 Atmosphère 형식 파일</string>
-    <string name="cheats_shipped">%1$s (앱에 포함)</string>
-    <string name="cheats_shipped_missing">게임 자체 파일: 다시 준비하면 이 게임의 팩에 추가돼요</string>
-    <string name="cheats_import_file">치트 파일 가져오기…</string>
-    <string name="cheats_export">치트 내보내기…</string>
-    <string name="cheats_import_zip">치트 가져오기…</string>
-    <string name="cheats_remove">삭제</string>
-    <string name="cheats_imported">%1$s을(를) 가져왔어요. 다음 실행부터 게임 내 패널에 치트가 표시돼요.</string>
-    <string name="cheats_refused">가져오지 못함: %1$s</string>
-    <string name="cheats_zip_done">치트 파일 %1$d개와 치트 스위치를 가져왔어요.</string>
-    <string name="cheats_exported">치트를 내보냈어요.</string>
     <string name="settings_language_title">언어</string>
     <string name="settings_language_system">시스템 기본값(%1$s)</string>
     <string name="common_about">정보</string>
@@ -49,7 +33,6 @@
     <string name="common_defaults_for_all_games">모든 게임의 기본값</string>
     <string name="common_display">디스플레이</string>
     <string name="common_done">완료</string>
-    <string name="common_dynamic_resolution">동적 해상도</string>
     <string name="common_folders">폴더</string>
     <string name="common_frame_rate_cap">프레임 레이트 제한</string>
     <string name="common_fsr_sharpness">FSR 선명도</string>
@@ -71,8 +54,6 @@
     <string name="common_resolution">해상도</string>
     <string name="common_rumble">진동</string>
     <string name="common_screen_rotation">화면 회전</string>
-    <string name="common_screen_scaling">화면 확대 방식</string>
-    <string name="common_screen_sharpness">화면 선명도</string>
     <string name="common_share_log">로그 공유</string>
     <string name="common_stop">중지</string>
     <string name="common_system">시스템</string>
@@ -205,14 +186,11 @@
     <string name="settings_while_home_shows_a_game">홈에 준비 중인 게임이 표시되는 동안</string>
     <string name="settings_xbox_button_label_swap">Xbox 버튼 라벨 바꾸기</string>
     <string name="game_1_player">1인 플레이</string>
-    <string name="game_3d_scene">3D 장면</string>
     <string name="game_a_game_s_data">게임 데이터</string>
     <string name="game_a_game_s_pack_and">게임이 목록에 있는 동안 팩과 셰이더는 유지돼요. 게임 데이터 삭제…에서 먼저 삭제될 항목을 보여 줘요.</string>
     <string name="game_a_short_pop_in_not">끊김이 아니라 잠깐 늦게 나타나는 정도</string>
-    <string name="game_advanced_for_testers_nwindow_and">고급(테스터용)\n창과 3D 장면을 따로 설정</string>
     <string name="game_advanced_switches">고급 스위치</string>
     <string name="game_android_places_the_threads">Android가 스레드를 배치</string>
-    <string name="game_aspect_ratio">화면 비율</string>
     <string name="game_back_from_the_background_paused">백그라운드에서 돌아오면: 탭할 때까지 일시 정지</string>
     <string name="game_back_from_the_background_runs">백그라운드에서 돌아오면: 바로 실행</string>
     <string name="game_back_to_the_game">게임으로 돌아가기</string>
@@ -223,11 +201,9 @@
     <string name="game_clear">지우기</string>
     <string name="game_close_the_panel_back_to">패널 닫고 게임으로 돌아가기</string>
     <string name="game_controller_panel">컨트롤러 패널</string>
-    <string name="game_could_not_save_link_play">Link Play 설정을 저장하지 못했어요.</string>
     <string name="game_details">세부 정보</string>
     <string name="game_don_t_show_this_again">다시 보지 않기</string>
     <string name="game_download_a_driver_github_releases">드라이버 다운로드(GitHub 릴리스)</string>
-    <string name="game_draws_every_layer">모든 레이어를 그려요</string>
     <string name="game_dynamic_rendering">동적 렌더링</string>
     <string name="game_edit_the_controls_layout">컨트롤 배치 편집…</string>
     <string name="game_enter_text">텍스트 입력</string>
@@ -237,9 +213,7 @@
     <string name="game_frame_generation_lsfg">프레임 생성(LSFG)</string>
     <string name="game_frames_per_game_frame">게임 프레임당 프레임 수</string>
     <string name="game_full">" (전체)"</string>
-    <string name="game_full_game_speed">정상 게임 속도</string>
     <string name="game_full_game_speed_at_low">낮은 프레임 레이트에서도 정상 게임 속도</string>
-    <string name="game_full_vegetation">식생 전체 표시</string>
     <string name="game_game">게임</string>
     <string name="game_game_language">게임 언어</string>
     <string name="game_cover_image">커버 이미지</string>
@@ -252,30 +226,20 @@
     <string name="game_cover_could_not_be_read">그 그림을 읽지 못했어요.</string>
     <string name="game_gpu_driver_takes_effect_at">GPU 드라이버(다음 게임 시작 시 적용)</string>
     <string name="game_gpu_timing">GPU 타이밍</string>
-    <string name="game_hidden_layers_off">숨겨진 레이어 끔</string>
     <string name="game_hide_advanced">고급 숨기기</string>
-    <string name="game_hold_60_fps">60fps 유지</string>
     <string name="game_hold_60_fps_never_drop">60fps 유지: 30으로 떨어지지 않고, 프레임 유지 없음</string>
-    <string name="game_host_ipv4_address_optional_port">호스트 IPv4 주소(선택 사항 :포트)</string>
-    <string name="game_host_room_code_xxxx_xxxx">호스트 방 코드: XXXX-XXXX-XXXX-XXXX</string>
     <string name="game_how_far_the_phone_s">휴대폰 자이로로 조준이 얼마나 돌아가는지, 다음 실행부터 적용</string>
     <string name="game_import_a_library">라이브러리 가져오기</string>
     <string name="game_install">설치…</string>
     <string name="game_install_a_driver_zip_with">드라이버 zip 설치(meta.json 포함)</string>
     <string name="game_instanced_draws">인스턴스 드로우</string>
-    <string name="game_internet_tailscale">인터넷 / Tailscale</string>
-    <string name="game_its_cheats_leave_the_in">다음 실행부터 이 파일의 치트가 게임 내 패널에서 빠져요. 게임 자체 파일은 남아요.</string>
-    <string name="game_join_a_world_hosted_in">PC의 Recompia에서 호스팅 중인 월드에 참가해요. 호스트의 IPv4 주소를 입력하고, 인터넷 / Tailscale이라면 방 코드도 입력하세요.</string>
     <string name="game_keep_running">계속 실행</string>
     <string name="game_less_cpu_a_pass_on">Qualcomm 드라이버에서 패스당 CPU 사용량 감소</string>
-    <string name="game_link_play">Link Play</string>
     <string name="game_looking_at_the_app_s">앱 저장 공간 확인 중…</string>
     <string name="game_made_when_first_drawn_may">처음 그릴 때 생성: 끊김이 있을 수 있음</string>
     <string name="game_mode_performance_the_only_shader">모드: 성능(Eden의 LSFG가 사용하는 유일한 셰이더 세트)</string>
-    <string name="game_motion_clarity">모션 선명도</string>
     <string name="game_motion_estimation_resolution_lower_i">모션 추정 해상도(낮을수록 빠름)</string>
     <string name="game_motion_sensitivity">모션 감도</string>
-    <string name="game_needs_prepare_again">" · 다시 준비 필요"</string>
     <string name="game_none">없음</string>
     <string name="game_not_in_this_build_built">이 빌드에는 없어요(-PnxLsfg=false로 빌드됨).</string>
     <string name="game_not_now">나중에</string>
@@ -319,7 +283,6 @@
     <string name="game_ram_saver_strong">RAM 절약: 강함</string>
     <string name="game_ram_saver_strong_off">RAM 절약과 같음</string>
     <string name="game_ram_saver_strong_on">RAM을 더 적게 사용: 가장 세밀한 텍스처 두 단계를 생략하고(텍스처는 16분의 1만 유지), 텍스처 캐시는 RAM의 6분의 1, 백그라운드 파이프라인은 한 번에 하나만 만듭니다. RAM 절약을 포함하며, 프레임 생성은 자동으로 켜지지 않습니다</string>
-    <string name="game_recommended_for_this_phone">이 휴대폰 권장 설정</string>
     <string name="game_remove_picked">선택 항목 삭제…</string>
     <string name="game_remove_ticked">체크한 항목 삭제</string>
     <string name="game_removing">삭제하는 중…</string>
@@ -329,7 +292,6 @@
     <string name="game_reset_to_defaults">기본값으로 초기화</string>
     <string name="game_rumble_the_game_s_vibration">진동(게임의 진동)</string>
     <string name="game_save">저장</string>
-    <string name="game_saved_for_next_time_including">Link Play가 꺼져 있을 때도 다음을 위해 저장돼요. 게임을 다음에 시작할 때 적용돼요. 게임 안에서: PC &gt; Link Play &gt; Local connection &gt; Visit.</string>
     <string name="game_saves">세이브</string>
     <string name="game_selected">, 선택됨</string>
     <string name="game_shaders">셰이더</string>
@@ -341,7 +303,6 @@
     <string name="game_shaders_while_playing">플레이 중 셰이더 빌드</string>
     <string name="game_show_hide_button_top_centre">표시/숨기기 버튼(상단 가운데)</string>
     <string name="game_show_the_log_over_the">게임 위에 로그 표시</string>
-    <string name="game_skips_layers_drawn_over_later">나중에 덮어 그려지는 레이어를 건너뛰어요</string>
     <string name="game_stop_the_game">게임 중지</string>
     <string name="game_stop_the_game_2">게임을 중지할까요?</string>
     <string name="game_switch_2_edition">Switch 2 Edition</string>
@@ -351,19 +312,14 @@
     <string name="game_the_game_ends_unsaved_progress">게임이 종료되고 저장하지 않은 진행 상황은 사라져요. 로그는 로그 공유를 위해 남아요.</string>
     <string name="game_the_game_s_own">게임 기본값</string>
     <string name="game_the_game_will_follow_global">게임이 전체 설정을 따르게 돼요. 추가 환경 변수 줄은 유지돼요.</string>
-    <string name="game_the_settings_you_changed_for">이 게임에서 바꾼 설정 중 이 휴대폰 권장값이 있는 항목은 권장값으로 돌아가요. 나머지 설정은 그대로예요.</string>
     <string name="game_this_game_picks_its_own">이 게임은 프레임 레이트를 스스로 정해요</string>
     <string name="game_this_makes_the_whole_shader">이 버전으로 전체 셰이더 세트를 다시 만들어요. 시간이 걸리니 휴대폰을 충전기에 연결해 두세요. 완료될 때까지 게임은 이전 셰이더로 계속 플레이돼요.</string>
     <string name="game_update_shaders">셰이더 업데이트</string>
     <string name="game_update_shaders_2">셰이더를 업데이트할까요?</string>
-    <string name="game_use_recommended">권장 설정 사용</string>
-    <string name="game_use_the_same_internet_setting">PC 호스트와 같은 인터넷 설정을 사용하세요. 이 옵션을 켜면 방 코드가 필요해요.</string>
     <string name="game_vibrate_on_press">누를 때 진동</string>
     <string name="game_what_the_game_s_gpu">게임의 GPU 타임스탬프가 측정하는 대상: 세그먼트별로 하면 게임의 동적 해상도가 실제 GPU 시간을 알 수 있어요</string>
-    <string name="game_window">창</string>
     <string name="game_with_the_device_save">, 기기 세이브 포함</string>
     <string name="game_xbox_button_labels">Xbox 버튼 라벨</string>
-    <string name="game_your_own_values_stay_change">직접 설정한 값은 유지돼요. 아래 설정을 바꿔 보세요.</string>
     <string name="prepare_build_shaders">셰이더 빌드</string>
     <string name="prepare_copy_and_use">복사해서 사용</string>
     <string name="prepare_copy_the_save">세이브를 복사할까요?</string>
@@ -415,10 +371,7 @@
     <string name="err_what_it_means">의미</string>
     <string name="game_performance">성능</string>
     <string name="game_storage">저장 공간</string>
-    <string name="game_recommended">권장</string>
-    <string name="game_custom">사용자 지정</string>
     <string name="game_per_submission">제출별</string>
-    <string name="game_join_pc_host">PC 호스트에 참가</string>
     <string name="game_fixed">고정</string>
     <string name="home_updates">업데이트</string>
     <string name="settings_pick_another_sound">다른 사운드 선택</string>
@@ -536,9 +489,6 @@
     </plurals>
     <string name="game_game_default_name">게임 기본값(%1$s)</string>
     <string name="game_gpu_timing_explain">세그먼트별: 게임의 타임스탬프가 실제 GPU 시간을 보게 되어 동적 해상도가 맞춰 조정될 수 있어요. 제출별: 제출 전체에 시간 하나(이전 동작). env.txt의 DM_NVN_GPU_TS 줄이 우선해요.</string>
-    <string name="game_window_note_tail">메뉴와 텍스트는 창을 따라가요. \'약\'으로 표시된 크기는 추정치예요. 3D 그림은 게임을 준비할 때 게임 파일로 만들어요.</string>
-    <string name="game_scene_args_explain">그림에서 3D 장면이 차지하는 비율로, 게임 자체 설정을 통해 정해요. 높을수록 선명하지만 느려지고, 메뉴와 텍스트는 선명하게 유지돼요. 크기는 게임이 그리는 최대치이며, 부하가 걸리면 동적 해상도가 낮춰요. 다음 실행부터 적용돼요. env.txt의 DM_GAME_ARGS_ADD 줄이 우선해요.</string>
-    <string name="game_scene_overlay_explain">업스케일러가 창 크기로 키우기 전, 창 업스케일러 출력 대비 3D 장면의 배율이에요. 낮을수록 빠르지만 흐려져요. 메뉴와 텍스트는 선명하게 유지돼요. 게임을 준비할 때 게임 파일로 만들며, 다음 실행부터 적용돼요. env.txt의 DM_ROMFS_OVERLAY 줄이 우선해요.</string>
     <string name="game_extra_env_explain">호스트용 KEY=VALUE 줄을 한 줄에 하나씩 입력해요(#으로 시작하면 주석). env.txt 다음에 적용되어 env.txt보다 우선하며, %1$s에만 적용돼요.</string>
     <string name="err_could_not_save_job">작업을 저장하지 못했어요: %1$s</string>
     <string name="prepare_name_is_ready">%1$s 플레이 준비가 끝났어요.</string>
@@ -574,9 +524,6 @@
     <string name="game_press_lr_hint">%1$s. 각 컨트롤러에서 차례로 L + R을 누르세요. 처음 누른 컨트롤러가 플레이어 1이에요. 모두 참가하면 참가한 컨트롤러에서 A를 누르고, 플레이어 1이 B를 누르면 취소돼요.</string>
     <string name="game_player_n">플레이어 %1$s</string>
     <string name="err_turn_on_all_files_access">%1$s에 모든 파일 액세스 권한을 켠 뒤 게임을 다시 시작하세요.</string>
-    <plurals name="game_own_and_imported">
-        <item quantity="other">게임 자체 파일과 가져온 파일 %1$d개</item>
-    </plurals>
     <string name="err_save_still_working">%1$s의 세이브 백업 또는 복원이 아직 진행 중이에요.</string>
     <string name="err_game_running_holds_save">%1$s이(가) 실행 중이에요(세이브를 사용 중). 먼저 중지한 뒤(게임 내 패널 › 게임 중지) 다시 시도하세요(%2$s). 게임이 세이브를 쓰고 있을 수 있어요.</string>
     <string name="err_no_save_yet">%1$s에는 아직 세이브가 없어서 백업할 것이 없어요.</string>
@@ -697,20 +644,6 @@
         <item>기본값</item>
         <item>최대</item>
     </string-array>
-    <string-array name="arr_dlss_modes">
-        <item>GSR 2(부드러운 이미지)</item>
-        <item>FSR 1(선명, 빠름)</item>
-        <item>바이리니어(가장 빠름, 가장 부드러움)</item>
-        <item>FSR 3.1(선명, 안정적)</item>
-    </string-array>
-    <string-array name="arr_screen_scale">
-        <item>최근접 이웃</item>
-        <item>쌍선형</item>
-        <item>쌍3차</item>
-        <item>FSR 1</item>
-        <item>SGSR 1</item>
-        <item>기기(절전)</item>
-    </string-array>
     <string-array name="arr_panel_look">
         <item>작게</item>
         <item>보통</item>
@@ -734,22 +667,12 @@
     <string name="err_not_copied">복사하지 않음: %1$s. 복사된 내용은 남기지 않아요.</string>
     <string name="game_show_overlay">게임 위에 오버레이 표시</string>
     <string name="game_default_value">기본값(%1$s)</string>
-    <string name="game_recommended_puts_them_back">권장 설정을 누르면 원래대로 돌아가요.</string>
     <string name="prepare_old_pack_folder_kept">이전에 선택한 팩 폴더(%1$s)는 그대로 남아 있고, 이제 게임은 이 폴더를 사용해요.</string>
     <string name="game_environment_lines">환경 변수 줄 %1$s</string>
     <plurals name="game_n_lines">
         <item quantity="other">%1$d줄: %2$s</item>
     </plurals>
-    <string name="game_experimental">실험적</string>
-    <string name="game_never_drops_to_30_less">30으로 떨어지지 않음. 60 미만에서는 덜 균일함</string>
-    <string name="game_drops_to_30_when_60">60을 유지하지 못하면 30으로 떨어짐</string>
-    <string name="game_normal_speed_when_the_frame">프레임 레이트가 떨어져도 정상 속도</string>
-    <string name="game_slows_down_with_the_frame">프레임 레이트에 맞춰 느려짐</string>
-    <string name="game_all_grass_and_foliage">모든 풀과 나뭇잎</string>
-    <string name="game_less_grass_and_foliage_less">풀과 나뭇잎을 줄여 GPU 부담 감소</string>
-    <string name="game_needs_prepare_again_patches_the">다시 준비 필요: 게임 코드를 패치해요(저장 공간 › 다시 준비)</string>
     <string name="common_search_every_switch_each_starts">모든 스위치를 탐색해요. 각 스위치는 자동에서 시작해요</string>
-    <string name="game_needs_prepare_again_makes_this">다시 준비 필요: 게임 파일로 이 3D 장면 크기를 만들어요(저장 공간 › 다시 준비)</string>
     <string name="settings_your_sound">내 사운드</string>
     <string name="home_release_app_only">" · 릴리스 앱 전용"</string>
     <string name="home_not_in_this_build">이 빌드에는 없음</string>
@@ -788,7 +711,6 @@
     <string name="game_the_base_game">기본 게임</string>
     <string name="game_handheld">휴대 모드</string>
     <string name="game_docked">독 모드</string>
-    <string name="game_changed">변경됨</string>
     <string name="game_no_path">경로 없음</string>
     <string name="game_the_game_s_pack_with">게임 팩(셰이더 포함), 임시 파일, 로그, DLC 링크. 삭제하면 플레이하려면 다시 준비해야 하며, 세이브는 남아요.</string>
     <string name="game_game_data">게임 데이터</string>
@@ -908,11 +830,9 @@
     <plurals name="game_n_built_while_you_play">
         <item quantity="other">플레이 중 %1$,d개 빌드됨</item>
     </plurals>
-    <string name="game_turned_on_by">%1$s에서 켬</string>
     <plurals name="common_n_set">
         <item quantity="other">%1$d개 설정됨</item>
     </plurals>
-    <string name="game_recommended_colon">권장: %1$s</string>
     <string name="home_on_n_of_m_items">켬 · 항목 %2$d개 중 %1$d개</string>
     <string name="home_on_multiplier">켬 · %1$s배</string>
     <string name="game_kept_for_game_resolution">이 게임에 유지돼요(게임 설정 › 해상도와 같은 설정).</string>
@@ -930,12 +850,7 @@
     <string name="home_the_pack_is_for_another">팩이 이 게임의 다른 업데이트용이에요. 다시 준비하면 게임 코드를 다시 작성해요(몇 분 걸리며, 셰이더는 유지돼요).</string>
     <string name="home_unsupported_version_parts_of_the">지원하지 않는 버전: 화면 일부가 빠지거나 시작되지 않을 수 있어요. 플레이 전에 먼저 물어봐요.</string>
     <string name="home_this_game_has_no_pack_3">이 게임에 맞는 팩이 없고, 준비를 시작할 수 있는 덤프도 아니에요. 게임 페이지 › 저장 공간 › 폴더에서 팩을 선택하거나, 저장 공간 › 팩 가져오기…로 다른 곳에서 만든 팩을 가져오세요.</string>
-    <string name="game_16_9_as_shipped">16:9(기본)</string>
-    <string name="game_sharper">더 선명하게</string>
-    <string name="game_softer">더 부드럽게</string>
     <string name="game_system_the_phone_s_own">시스템(휴대폰 기본 드라이버)</string>
-    <string name="game_game_default_its_own_dynamic">게임 기본값(게임 자체 동적 해상도)</string>
-    <string name="game_advanced_window_and_3d_scene">고급: 창과 3D 장면 따로 설정</string>
     <string name="game_system_driver_2">시스템 드라이버</string>
     <string name="game_for_testing_and_troubleshooting">테스트와 문제 해결용이에요.</string>
     <string name="game_these_apply_at_the_next">다음 실행부터 적용돼요.</string>
@@ -960,8 +875,6 @@
     <string name="game_frame_rate_and_frame_time">프레임 레이트와 프레임 시간</string>
     <string name="game_drag_a_control_or_the">컨트롤이나 화면을 드래그하고, 컨트롤을 두 손가락으로 오므리거나 벌려 크기를 바꾸세요</string>
     <string name="game_picture_drag_into_the_black">화면: 검은 여백 쪽으로 드래그</string>
-    <string name="game_temporal_sharpness">시간적 선명도</string>
-    <string name="game_sharpness">선명도</string>
     <string name="game_original">원본</string>
     <string name="game_phone_480p_848x480">휴대폰 480p (848x480)</string>
     <string name="game_phone_540p_960x540">휴대폰 540p (960x540)</string>
@@ -991,9 +904,6 @@
     <string name="game_lossless_dll_picked_by_hand">Lossless.dll: 직접 선택함</string>
     <string name="game_that_file_is_not_a">그 파일은 Windows DLL이 아니에요</string>
     <string name="game_lossless_dll_the_copy_picked">Lossless.dll: 이전에 선택한 복사본</string>
-    <string name="game_join_pc_host_same_wi">PC 호스트에 참가 - 같은 Wi-Fi</string>
-    <string name="game_join_pc_host_internet_tailscale">PC 호스트에 참가 - 인터넷 / Tailscale</string>
-    <string name="game_join_pc_host_needs_setup">PC 호스트에 참가 - 설정 필요</string>
     <string name="game_the_driver">드라이버</string>
     <string name="game_download">다운로드…</string>
     <string name="game_pick_a_zip">zip 선택…</string>
@@ -1009,32 +919,17 @@
     <string name="game_chosen_new">선택됨, 새 항목</string>
     <string name="game_a_save_restore_or_swap">중단된 세이브 복원 또는 교체를 먼저 마무리했어요</string>
     <string name="game_for_every_game_without_its">자체 매핑이 없는 모든 게임에 다음 실행부터 적용돼요.</string>
-    <string name="game_needs_prepare_again_tail">" · 다시 준비 필요"</string>
-    <string name="game_drs_between">창의 %1$s~100%%</string>
     <string name="game_low_performance_here">" (여기서는 성능 낮음)"</string>
     <string name="game_as_in_settings">설정과 같음: %1$s</string>
     <string name="game_default_settings_value">기본값(설정: %1$s)</string>
     <string name="game_game_default_dot">게임 기본값 · %1$s</string>
-    <string name="game_recommended_value">권장(%1$s)</string>
-    <string name="game_default_this_games">기본값(이 게임: %1$s)</string>
     <string name="game_default_main_screens">기본값(메인 화면: %1$s)</string>
-    <string name="game_aspect_native">" (네이티브)"</string>
-    <string name="game_aspect_3d_view">" (3D 뷰)"</string>
-    <string name="game_aspect_3d_follows">" (3D 뷰가 따라가요. HUD와 메뉴는 16:9 배치를 유지해요)"</string>
     <string name="game_auto_colon">자동: %1$s</string>
     <string name="game_none_lower">없음</string>
     <string name="game_automatic_paren">" (자동)"</string>
     <string name="game_now_fps_capped">현재 %1$d fps, %2$d로 제한됨.</string>
     <string name="game_now_fps_own">현재 %1$d fps, 게임 자체 설정.</string>
     <string name="settings_n_users_games_start_with">사용자 %1$d명 · 게임이 %2$s(으)로 시작</string>
-    <string name="game_drs_title_native">동적 해상도: %1$s (네이티브 크기)</string>
-    <string name="game_drs_title_to_100">동적 해상도: %1$s~100%%</string>
-    <string name="game_clarity_steadiest">가장 안정적</string>
-    <string name="game_clarity_steady">안정적</string>
-    <string name="game_clarity_balanced">균형</string>
-    <string name="game_clarity_clear">선명</string>
-    <string name="game_clarity_clearest">가장 선명</string>
-    <string name="game_clarity_may_flicker">" (전투 중 깜빡일 수 있음)"</string>
     <string name="home_added_list">추가됨: %1$s.</string>
     <string name="home_needs_prepare_list">준비 필요: %1$s. 맞는 팩을 찾지 못했어요. 카드의 준비를 누르면 이 휴대폰에서 팩을 만들어요(한 번에 게임 하나씩).</string>
     <string name="home_not_in_version_list">이 앱 버전에는 없음: %1$s. 이 게임이 포함된 빌드를 설치하세요(설정 › 정보에서 이 빌드에 포함된 게임을 볼 수 있어요).</string>
@@ -1086,9 +981,6 @@
     <string name="game_by_touch_swipe_or_back">. 터치: 오른쪽 가장자리에서 안쪽으로 스와이프하거나 뒤로</string>
     <string name="prepare_copying_progress">%1$s 복사 중: %3$s GiB 중 %2$s GiB (%4$d %%)\n%5$s\n\n앱을 열어 두세요. 앱 자체 저장 공간으로 복사하므로 모든 파일 액세스 권한이 필요 없어요.</string>
     <string name="game_turnip_slow_note">Turnip 드라이버에서는 이 게임이 느리게 실행돼요(성능 낮음). 891.14 같은 Qualcomm 드라이버나 시스템 드라이버가 더 빨라요.</string>
-    <string name="game_aspect_native_laid_out">" (네이티브: 카메라와 메뉴가 %1$s에 맞춰 배치됨)"</string>
-    <string name="game_hold60_text">끔: 본체처럼 60fps를 유지하지 못하면 30fps로 떨어져요. 켬: 게임이 항상 60fps 모드로 실행되고 Banana Native가 프레임을 유지하지 않아서 30으로 떨어지지 않아요. 대신 60 미만일 때는 프레임 레이트가 덜 균일하고 게임이 조금 느려져요. 60fps 제한일 때만 사용 가능</string>
-    <string name="game_present_only_note">이 게임에서는 실험적 기능이에요: 제한은 게임 자체가 아니라 화면 표시 빈도만 제한해요. 버그가 있을 수 있어요(예: 게임이 더 느리거나 빠르게 실행됨).</string>
     <string name="prepare_save_default_earlier">" (기본값: 이전 버전에서 쓰던 게임 옆의 세이브. 다음 게임 시작 때 앱 저장 공간(%1$s)으로 복사해서 거기서 플레이하며, 이 폴더는 절대 바뀌지 않아요)"</string>
     <string name="prepare_save_default_in_app_copied">" (기본값: 앱 저장 공간. %1$s에서 복사했으며 원본은 그대로 유지돼요)."</string>
     <string name="prepare_save_default_in_app">" (기본값: 앱 저장 공간)."</string>
@@ -1323,30 +1215,6 @@
     <string name="hint_back">뒤로</string>
     <string name="hint_tap_move">옮길 위치를 탭하면 게임이 그곳으로 이동하고, 게임을 탭하면 내려놓아요</string>
     <string name="home_add_a_game_to_start">게임을 추가해서 시작하세요</string>
-    <string name="game_host_a_world">월드 호스팅</string>
-    <string name="game_host_world_same_wi">월드 호스팅 - 같은 Wi-Fi</string>
-    <string name="game_host_world_internet">월드 호스팅 - 인터넷 / Tailscale</string>
-    <string name="game_host_world_intro">다른 플레이어가 이 휴대폰에서 호스팅하는 월드에 참가해요. 다른 플레이어가 플레이하는 동안 게임을 계속 실행해 두세요.</string>
-    <string name="game_host_world_address">이 휴대폰의 주소:\n%1$s</string>
-    <string name="game_host_world_no_address">Wi-Fi 주소를 찾지 못했어요. 먼저 Wi-Fi에 연결하세요.</string>
-    <string name="game_host_world_code">방 코드: %1$s</string>
-    <string name="game_host_world_new_code">새 코드</string>
-    <string name="game_host_world_note">같은 Wi-Fi의 플레이어는 주소로 참가해요. 인터넷이나 Tailscale로 참가하려면 방 코드도 필요해요. 통신은 암호화되지 않아요. 게임을 다음에 시작할 때 적용돼요. 실험적 기능: 아직 휴대폰 두 대로 테스트하지 않았어요.</string>
-    <string name="game_mods">모드</string>
-    <string name="game_mods_none">없음</string>
-    <string name="game_mods_on_of">%2$d개 중 %1$d개 켬</string>
-    <string name="game_mods_on">켬</string>
-    <string name="game_mods_note">텍스트나 텍스처 모드, 번역처럼 다음 실행 때 게임 데이터 위에 덮어씌우는 교체 파일이에요. 게임 덤프는 바뀌지 않아요. 셰이더 파일을 교체하는 모드는 아직 지원하지 않아요.</string>
-    <string name="game_mods_title">모드 · %1$s</string>
-    <string name="game_mods_import">모드 가져오기(.zip)…</string>
-    <string name="game_mods_files">파일 %1$d개</string>
-    <string name="game_mods_turn_on">켜기</string>
-    <string name="game_mods_turn_off">끄기</string>
-    <string name="game_mods_remove">삭제</string>
-    <string name="game_mods_remove_q">%1$s을(를) 삭제할까요?</string>
-    <string name="game_mods_remove_note">모드 파일이 이 휴대폰에서 삭제돼요. 게임 자체 파일은 남아요.</string>
-    <string name="game_mods_imported">%1$s을(를) 가져왔어요(파일 %2$d개). 다음 실행부터 적용돼요.</string>
-    <string name="game_mods_refused">가져오지 못함: %1$s</string>
     <string name="game_fast_fp16_shader_math">빠른 FP16 셰이더 연산</string>
     <string name="game_fp16_on_turnip_faster">Turnip에서 16비트 반정밀도: 셰이더 연산이 빨라지고 발열이 줄어요</string>
     <string name="game_fp16_default_precision">기본 정밀도</string>

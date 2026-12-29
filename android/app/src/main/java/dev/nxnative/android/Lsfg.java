@@ -85,14 +85,36 @@ final class Lsfg {
     }
 
     /** The manual pick (the fallback when it is in none of the known places): copied into private files. Null = done, else the error. */
+    /** A hand-picked file replaces the private copy only once all of it was read and it is a Windows DLL (an MZ header whose e_lfanew points at "PE\0\0" inside
+     *  the file, at most 64 MB): a wrong pick leaves the copy that worked in place (as the TotK fork's LsfgImport) */
     static String install(Context c, Uri uri) {
+        File to = privateCopy(c), dir = to.getParentFile(), tmp = new File(to.getPath() + ".pick");
         try (InputStream in = c.getContentResolver().openInputStream(uri)) {
             if (in == null) return "cannot open " + uri;
-            copy(in, privateCopy(c));
-        } catch (IOException | SecurityException e) { return e.getMessage(); }
-        if (!looksLikeDll(privateCopy(c))) { privateCopy(c).delete(); return Tx.s(R.string.game_that_file_is_not_a); }
+            if (dir != null && !dir.isDirectory() && !dir.mkdirs()) return "cannot create " + dir;
+            long size = 0; byte[] head = new byte[0];
+            try (OutputStream out = new FileOutputStream(tmp)) {
+                byte[] b = new byte[1 << 16];
+                for (int n; (n = in.read(b)) > 0; size += n) {
+                    if (size + n > MAX_DLL) { tmp.delete(); return Tx.s(R.string.game_that_file_is_not_a); }
+                    if (head.length < 4096) { int k = Math.min(n, 4096 - head.length); head = java.util.Arrays.copyOf(head, head.length + k); System.arraycopy(b, 0, head, head.length - k, k); }
+                    out.write(b, 0, n);
+                }
+            }
+            if (size < 100_000 || !peHeader(head)) { tmp.delete(); return Tx.s(R.string.game_that_file_is_not_a); }
+            if (!tmp.renameTo(to)) { tmp.delete(); return "cannot replace " + to; }
+        } catch (IOException | SecurityException e) { tmp.delete(); return e.getMessage(); }
         note = Tx.s(R.string.game_lossless_dll_picked_by_hand);
         return null;
+    }
+
+    static final long MAX_DLL = 64L << 20;   // Lossless.dll 3.2 is a few MB: this only bounds a wrong pick
+
+    /** An MZ header whose e_lfanew (offset 60) points at "PE\0\0" within the bytes given */
+    static boolean peHeader(byte[] h) {
+        if (h.length < 64 || h[0] != 'M' || h[1] != 'Z') return false;
+        int pe = (h[60] & 0xff) | (h[61] & 0xff) << 8 | (h[62] & 0xff) << 16 | (h[63] & 0xff) << 24;
+        return pe >= 64 && pe + 4 <= h.length && h[pe] == 'P' && h[pe + 1] == 'E' && h[pe + 2] == 0 && h[pe + 3] == 0;
     }
 
     /** The host's switches for a run (env.txt lines come after these and win) */

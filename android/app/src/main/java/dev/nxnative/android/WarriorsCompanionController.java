@@ -27,7 +27,7 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
     private static final long POLL_MS = 50L;
     private static final int MINIMAP_MAX_BYTES = 768 * 768 * 4;
     private static final int OBJ_MAX_BYTES = 1152 * 288 * 4;
-    private static final int LHUD_MAX_BYTES = 640 * 1440 * 4;
+    private static final int LHUD_MAX_W = 1024, LHUD_MAX_H = 1440, LHUD_MAX_BYTES = LHUD_MAX_W * LHUD_MAX_H * 4;
 
     private final GameActivity activity;
     private final FrameLayout rootView;
@@ -45,12 +45,27 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
     private final int[] objMeta = new int[4];
     private final byte[] lhudBytes = new byte[LHUD_MAX_BYTES];
     private final int[] lhudMeta = new int[4];
+    private final int[] lhudParts = new int[WarriorsCompanionLayout.PARTS_MAX];
 
     private WarriorsCompanionPresentation presentation;
     private WarriorsCompanionView presView, drawerView;
+    private final byte[] alertBytes = new byte[640 * 256 * 4];
+    private final int[] alertMeta = new int[5];
+    private Bitmap alertBmp, pickupBmp, currencyBmp;
+    private static final int PICKUP_MAX_W = 1024, PICKUP_MAX_H = 384;
+    private final byte[] pickupBytes = new byte[PICKUP_MAX_W * PICKUP_MAX_H * 4];
+    private final int[] pickupMeta = new int[4];
+    private static final int FLY_MAX_BYTES = 1920 * 384 * 4;
+    private static final int[][] FLY_MAX = {{1600, 192}, {384, 256}, {1024, 128}, {1280, 320}, {1920, 384}};
+    private final byte[] flyBytes = new byte[FLY_MAX_BYTES];
+    private final int[][] flyMeta = new int[WarriorsCompanionLayout.FLY_STREAMS][4];
+    private final Bitmap[] flyBmp = new Bitmap[WarriorsCompanionLayout.FLY_STREAMS];
+    private static final int CURRENCY_MAX_W = 640, CURRENCY_MAX_H = 128;
+    private final byte[] currencyBytes = new byte[CURRENCY_MAX_W * CURRENCY_MAX_H * 4];
+    private final int[] currencyMeta = new int[4];
     private Bitmap minimapBmp, objBmp, lhudBmp;
     private int presDisplayId = -1, lastPublishedTab = -1;
-    private boolean started, resumed, closed, drawerOpen;
+    private boolean started, resumed, closed, drawerOpen, artInitialized;
 
     private final Runnable pollTask = new Runnable() {
         @Override public void run() {
@@ -82,11 +97,6 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
         for (int i = 0; i < WarriorsCompanionModel.STREAM_COUNT; i++) {
             int mode = Prefs.companionStreamMode(activity, titleId, i);
             this.model.streamMode[i] = mode >= 0 && mode <= WarriorsCompanionModel.ON_NEITHER ? mode : 0;
-        }
-        this.art.loadCached(activity);
-        syncArtFlags();
-        if (!this.art.hasAllPadArt()) {
-            this.art.harvestFromGameDirsAsync(activity, harvestDirs(), model.gameKind, this::onArtUpdated);
         }
         this.dm = (DisplayManager) activity.getSystemService(Context.DISPLAY_SERVICE);
         if (this.dm != null) this.dm.registerDisplayListener(this, ui);
@@ -234,7 +244,12 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
         try {
             WarriorsCompanionPresentation p = new WarriorsCompanionPresentation(activity, target, model, art, makeActions());
             p.setOnDismissListener(dlg -> {
-                if (presentation == p) { presentation = null; presView = null; presDisplayId = -1; }
+                if (presentation == p) {
+                    presentation = null;
+                    presView = null;
+                    presDisplayId = -1;
+                    schedulePoll();
+                }
             });
             p.show();
             presentation = p;
@@ -292,7 +307,11 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
 
     private void schedulePoll() {
         ui.removeCallbacks(pollTask);
-        if (!closed && resumed && anyVisible()) ui.post(pollTask);
+        if (!closed && resumed && anyVisible()) {
+            ui.post(pollTask);
+        } else {
+            Native.companionMinimapEnable(false);
+        }
     }
 
     private void invalidateViews() {
@@ -301,6 +320,12 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
     }
 
     private void refreshNow() {
+        if (closed || !resumed || !anyVisible()) return;
+        if (!artInitialized) {
+            artInitialized = true;
+            art.loadCached(activity);
+            if (!art.hasAllPadArt()) rescanArt();
+        }
         long now = SystemClock.elapsedRealtime();
         String text = Native.companionDetail(ints, flts);
         if (text != null) model.update(ints, flts, text, now);
@@ -313,17 +338,23 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
             Native.companionMinimapEnable(true);
             pushStreamModes();
             if (model.onSecond(WarriorsCompanionModel.STREAM_MINIMAP)) pollMinimapStream();
-            else { minimapMeta[2] = 0; art.setMinimap(null); }
+            else { minimapMeta[2] = 0; art.setMinimap(null); clearMapAlert(); }
             if (model.onSecond(WarriorsCompanionModel.STREAM_OBJECTIVE)) pollObjectiveStream();
             else { objMeta[2] = 0; art.setObjective(null); }
-            if (model.onSecond(WarriorsCompanionModel.STREAM_HUD)) pollLeftHudStream();
-            else { lhudMeta[2] = 0; art.setLeftHud(null); }
+            if (model.onSecond(WarriorsCompanionModel.STREAM_HUD)) {
+                pollLeftHudStream();
+                pollPickupStream();
+                pollCurrencyStream();
+                pollFlyStreams();
+            }
+            else { lhudMeta[2] = 0; art.setLeftHud(null); clearPickup(); }
         } else {
             Native.companionMinimapEnable(false);
             minimapMeta[2] = 0; objMeta[2] = 0; lhudMeta[2] = 0;
-            art.setMinimap(null);
+            art.setMinimap(null); clearMapAlert();
             art.setObjective(null);
             art.setLeftHud(null);
+            clearPickup();
         }
         syncArtFlags();
         syncPublishedTab();
@@ -337,6 +368,24 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
             try { presentation.show(); } catch (RuntimeException ignored) { dismissPresentation(); }
         }
         schedulePoll();
+    }
+
+    private void clearMapAlert() {
+        alertMeta[2] = 0;
+        art.setMapAlert(null, false);
+    }
+
+    private void pollMapAlert() {
+        int got = Native.companionMapAlert(alertBytes, alertMeta);
+        int w = alertMeta[0], h = alertMeta[1];
+        if (alertMeta[3] == 0 || w <= 0 || w > 640 || h <= 0 || h > 256) {
+            clearMapAlert();
+        } else if (got == 1) {
+            if (alertBmp == null || alertBmp.getWidth() != w || alertBmp.getHeight() != h)
+                alertBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            alertBmp.copyPixelsFromBuffer(ByteBuffer.wrap(alertBytes, 0, w * h * 4));
+            art.setMapAlert(alertBmp, alertMeta[4] != 0);
+        }
     }
 
     private void pollMinimapStream() {
@@ -354,8 +403,9 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
             art.setMinimap(minimapBmp);
         } else if (rw <= 0 || rh <= 0) {
             minimapMeta[2] = 0;
-            art.setMinimap(null);
+            art.setMinimap(null); clearMapAlert();
         }
+        if (art.minimap() != null) pollMapAlert();
     }
 
     private void pollObjectiveStream() {
@@ -364,9 +414,67 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
         model.objectiveW = ow;
         model.objectiveH = oh;
         if (active == 0) {
+            objMeta[2] = 0;
             art.setObjective(null);
         } else if (got == 1 && ow > 0 && ow <= 1152 && oh > 0 && oh <= 288 && ow * oh * 4 <= objBytes.length) {
             art.setObjective(cropObjective(objBytes, ow, oh));
+        }
+    }
+
+    private void clearPickup() {
+        pickupMeta[2] = 0;
+        art.setPickup(null);
+        currencyMeta[2] = 0;
+        art.setCurrency(null);
+        for (int k = 0; k < WarriorsCompanionLayout.FLY_STREAMS; k++) {
+            flyMeta[k][2] = 0;
+            art.setFly(k, null);
+        }
+    }
+
+    /** Flight panels and dialogue: one native readback each, into its own bitmap. */
+    private void pollFlyStreams() {
+        for (int k = 0; k < WarriorsCompanionLayout.FLY_STREAMS; k++) {
+            int[] meta = flyMeta[k];
+            int got = Native.companionFly(k, flyBytes, meta);
+            int w = meta[0], h = meta[1];
+            if (meta[3] == 0 || w <= 0 || w > FLY_MAX[k][0] || h <= 0 || h > FLY_MAX[k][1] || w * h * 4 > flyBytes.length) {
+                meta[2] = 0;
+                art.setFly(k, null);
+            } else if (got == 1) {
+                if (flyBmp[k] == null || flyBmp[k].getWidth() != w || flyBmp[k].getHeight() != h)
+                    flyBmp[k] = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                flyBmp[k].copyPixelsFromBuffer(ByteBuffer.wrap(flyBytes, 0, w * h * 4));
+                art.setFly(k, flyBmp[k]);
+            }
+        }
+    }
+
+    private void pollPickupStream() {
+        int got = Native.companionPickup(pickupBytes, pickupMeta);
+        int w = pickupMeta[0], h = pickupMeta[1];
+        if (pickupMeta[3] == 0 || w <= 0 || w > PICKUP_MAX_W || h <= 0 || h > PICKUP_MAX_H) {
+            pickupMeta[2] = 0;
+            art.setPickup(null);
+        } else if (got == 1) {
+            if (pickupBmp == null || pickupBmp.getWidth() != w || pickupBmp.getHeight() != h)
+                pickupBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            pickupBmp.copyPixelsFromBuffer(ByteBuffer.wrap(pickupBytes, 0, w * h * 4));
+            art.setPickup(pickupBmp);
+        }
+    }
+
+    private void pollCurrencyStream() {
+        int got = Native.companionCurrency(currencyBytes, currencyMeta);
+        int w = currencyMeta[0], h = currencyMeta[1];
+        if (currencyMeta[3] == 0 || w <= 0 || w > CURRENCY_MAX_W || h <= 0 || h > CURRENCY_MAX_H) {
+            currencyMeta[2] = 0;
+            art.setCurrency(null);
+        } else if (got == 1) {
+            if (currencyBmp == null || currencyBmp.getWidth() != w || currencyBmp.getHeight() != h)
+                currencyBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            currencyBmp.copyPixelsFromBuffer(ByteBuffer.wrap(currencyBytes, 0, w * h * 4));
+            art.setCurrency(currencyBmp);
         }
     }
 
@@ -376,12 +484,19 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
         model.leftHudW = lw;
         model.leftHudH = lh;
         if (active == 0) {
+            lhudMeta[2] = 0;
             art.setLeftHud(null);
-        } else if (got == 1 && lw > 0 && lw <= 640 && lh > 0 && lh <= 1440 && lw * lh * 4 <= lhudBytes.length) {
+        } else if (got == 1 && lw > 0 && lw <= LHUD_MAX_W && lh > 0 && lh <= LHUD_MAX_H && lw * lh * 4 <= lhudBytes.length) {
+            int n = Native.companionLeftHudParts(lhudParts);
+            if (lhudParts[0] != lhudMeta[2] || n <= 0) {   // the parts belong to a newer atlas: read both again next poll
+                lhudMeta[2] = 0;
+                return;
+            }
             if (lhudBmp == null || lhudBmp.getWidth() != lw || lhudBmp.getHeight() != lh) {
                 lhudBmp = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888);
             }
             lhudBmp.copyPixelsFromBuffer(ByteBuffer.wrap(lhudBytes, 0, lw * lh * 4));
+            art.setLeftHudParts(java.util.Arrays.copyOf(lhudParts, 2 + 6 * n));
             art.setLeftHud(lhudBmp);
         }
     }
@@ -471,9 +586,14 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
         ui.removeCallbacks(pollTask);
         Native.companionMinimapEnable(false);
         Native.companionAbortSeq();
-        art.setMinimap(null);
+        art.setMinimap(null); clearMapAlert();
         art.setObjective(null);
         art.setLeftHud(null);
+        clearPickup();
+        pickupBmp = null;
+        currencyBmp = null;
+        for (int k = 0; k < WarriorsCompanionLayout.FLY_STREAMS; k++) flyBmp[k] = null;
+        alertBmp = null;
         minimapBmp = null;
         objBmp = null;
         lhudBmp = null;
@@ -487,5 +607,5 @@ final class WarriorsCompanionController implements DisplayManager.DisplayListene
 
     @Override public void onDisplayAdded(int id) { ensurePresentation(); schedulePoll(); }
     @Override public void onDisplayRemoved(int id) { ensurePresentation(); schedulePoll(); }
-    @Override public void onDisplayChanged(int id) { ensurePresentation(); }
+    @Override public void onDisplayChanged(int id) { ensurePresentation(); schedulePoll(); }
 }

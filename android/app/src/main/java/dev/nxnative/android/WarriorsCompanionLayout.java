@@ -26,11 +26,9 @@ final class WarriorsCompanionLayout {
     static final float HEADER_B = 104f, TAB0_HIT_L = 1040f, TAB_SPLIT = 1128f;   // both tab glyphs sit in the right corner
     static final float TAB0_CX = 1090f, TAB1_CX = 1166f, NAV_CY = 62f, NAV_RULE_Y = 86f, NAV_RULE_HALF = 28f;
 
-    /*
-     * Objective: centred on OBJ_CY and as large as OBJ_FIT_W x OBJ_FIT_H allows. Its bitmap carries wide transparent
-     * margins (the marker's glow), so the slot may reach past the reserved band; only those margins do.
-     */
-    static final float OBJ_BAND_H = 192f, OBJ_FIT_W = 980f, OBJ_FIT_H = 280f, OBJ_CY = 144f, OBJ_APPEAR_DY = -16f;
+    // The objective starts below the tab bar and leaves a gap above the map.
+    static final float OBJ_BAND_H = 192f, OBJ_FIT_W = 980f, OBJ_TOP = FRAME_T;
+    static final float OBJ_FIT_H = OBJ_BAND_H + GAP * 0.5f;
 
     /*
      * Left HUD: the bitmap's visible content clusters (row bands split on empty gaps), each cropped to its
@@ -40,13 +38,13 @@ final class WarriorsCompanionLayout {
     // Every left-HUD cluster is drawn between HUD_MIN_SCALE and HUD_MAX_UPSCALE of its size in the game: a narrow one
     // (an ally pill, the button guide) is not blown up to the column's width, and none is squeezed below the game's size.
     static final float HUD_COL_W = 400f, HUD_MAX_UPSCALE = 1.6f, HUD_MIN_SCALE = 1f;
-    static final int SCAN_STEP = 4, SCAN_ALPHA = 24, SCAN_MIN_GAP = 16, SCAN_PAD = 4, SCAN_MIN_AREA = 256;
-    static final int MAX_CLUSTERS = 8, MAX_SCAN_ROWS = 512, MAX_SCAN_WIDTH = 2048, FIT_ITERS = 8;
-    static final long RESCAN_MS = 250L;
+    static final int MAX_CLUSTERS = 8, FIT_ITERS = 8;
+    /** Left-HUD source families as the native atlas numbers them; the KO and level counter is pinned to the corner. */
+    static final int FAM_STATUS = 0, FAM_ALLIES = 1, FAM_COMBO = 2, FAM_BUTTONS = 3, FAM_KO = 4, FAMILIES = 5;
+    static final int PARTS_MAX = 2 + 6 * FAMILIES;
     static final float MAP_TOP = FRAME_T + OBJ_BAND_H + GAP;
     static final float HUD_LEFT = 16f, HUD_TOP = 24f;   // the column runs from the top-left corner along the screen's left edge
-    // A cluster that sits at the very bottom of the game's left strip (the KO counter) is pinned to the bottom-left corner.
-    static final float HUD_BOTTOM = LOGIC_H - 24f, BOTTOM_ANCHOR = 0.12f;
+    static final float HUD_BOTTOM = LOGIC_H - 24f;
     static final float MAP_RING = 2f, MAP_APPEAR_SHRINK = 0.04f;
     static final int MAP_RING_COLOR = 0x705CE6C4;
 
@@ -115,17 +113,43 @@ final class WarriorsCompanionLayout {
      */
     static float fitClusters(ClusterHold h, int[] idx, int n, float[] scale, float[] out) {
         for (int k = 0; k < n; k++) scale[k] = HUD_MAX_UPSCALE;
-        int m = (n > 0 && h.anchoredBottom(idx[n - 1])) ? n - 1 : n;   // the pinned cluster is not part of the stack
+        // Pinned clusters (KO counter, button guide) leave the stack: stable partition, stack first, pinned after.
+        int m = 0;
+        for (int k = 0; k < n; k++) {
+            if (h.anchoredBottom(idx[k])) continue;
+            int v = idx[k];
+            for (int j = k; j > m; j--) idx[j] = idx[j - 1];   // shift the pinned ones seen so far right by one
+            idx[m++] = v;
+        }
         float bottom = fitPass(h, idx, m, scale, out), limit = FRAME_B;
-        if (m < n) {
-            int i = idx[n - 1];
-            float w = h.width(i), ht = h.height(i);
-            float s = m > 0 ? Math.min(HUD_MAX_UPSCALE, scale[0]) : HUD_MAX_UPSCALE;
+        float pinScale = m > 0 ? Math.min(HUD_MAX_UPSCALE, scale[0]) : HUD_MAX_UPSCALE;
+        float koRight = -1f;
+        for (int k = m; k < n; k++) {
+            int i = idx[k];
+            if (i != FAM_KO) continue;
+            float w = h.width(i), ht = h.height(i), s = pinScale;
             if (w > 0f) s = Math.min(s, (hudColumnRight() - HUD_LEFT) / w);
-            scale[n - 1] = s;
+            scale[k] = s;
             float top = HUD_BOTTOM - ht * s;
             out[i * 4] = HUD_LEFT; out[i * 4 + 1] = top; out[i * 4 + 2] = HUD_LEFT + w * s; out[i * 4 + 3] = HUD_BOTTOM;
-            limit = top - GAP;
+            limit = Math.min(limit, top - GAP);
+            koRight = HUD_LEFT + w * s;
+        }
+        for (int k = m; k < n; k++) {
+            int i = idx[k];
+            if (i == FAM_KO) continue;
+            // The button guide sits in the bottom-right corner; beside the KO counter it shrinks rather than overlap it.
+            float w = h.width(i), ht = h.height(i), s = pinScale;
+            if (w > 0f) s = Math.min(s, (LOGIC_W - 2f * HUD_LEFT) / w);
+            scale[k] = s;
+            float minX = koRight >= 0f ? koRight + GAP : HUD_LEFT, maxR = LOGIC_W - HUD_LEFT;
+            if (w > 0f) s = Math.min(s, (maxR - minX) / w);   // too wide beside the KO counter: shrink, never overlap it
+            s = Math.max(0f, s);
+            scale[k] = s;
+            float bw = w * s, x = Math.max(minX, maxR - bw);
+            float top = HUD_BOTTOM - ht * s;
+            out[i * 4] = x; out[i * 4 + 1] = top; out[i * 4 + 2] = x + bw; out[i * 4 + 3] = HUD_BOTTOM;
+            if (x < hudColumnRight()) limit = Math.min(limit, top - GAP);
         }
         // Overflow is taken from the bottom of the stack up: the lowest cluster gives way first (to HUD_MIN_SCALE at most),
         // then the one above it, so a cluster appearing low in the column (combo messages) never shrinks what is above.
@@ -147,6 +171,37 @@ final class WarriorsCompanionLayout {
             }
         }
         return m < n ? HUD_BOTTOM : bottom;
+    }
+
+    /**
+     * A band in the bottom-right corner (the flight key guide): at maxScale, or as wide as fits right of minLeft.
+     */
+    static boolean cornerSlot(float w, float h, float maxScale, float minLeft, float[] out) {
+        if (!(w > 0f && h > 0f)) return false;
+        float r = LOGIC_W - HUD_LEFT, sc = Math.min(maxScale, (r - Math.max(HUD_LEFT, minLeft)) / w);
+        if (!(sc > 0f)) return false;
+        out[0] = r - w * sc; out[1] = HUD_BOTTOM - h * sc; out[2] = r; out[3] = HUD_BOTTOM;
+        return true;
+    }
+
+    /**
+     * The main dialogue pill: centred, at maxScale (or the frame width), resting BAND_PAD above whatever pinned
+     * bottom-edge cluster (button guide, KO counter) lies under it, else on the bottom edge. Nothing else displaces
+     * or shrinks it; only a pill taller than the room above those clusters is scaled down to fit.
+     */
+    static boolean talkSlot(float w, float h, float maxScale, float yTop, float[] pinned, int nPinned, float[] out) {
+        if (!(w > 0f && h > 0f)) return false;
+        float sc = Math.min(maxScale, FRAME_W / w), bw = w * sc, x0 = CENTER_X - bw * 0.5f, x1 = x0 + bw;
+        float b = HUD_BOTTOM;
+        int n = Math.min(Math.max(nPinned, 0), MAX_OBSTACLES);
+        for (int i = 0; i < n; i++) {
+            if (pinned[i * 4] < x1 && pinned[i * 4 + 2] > x0) b = Math.min(b, pinned[i * 4 + 1] - BAND_PAD);
+        }
+        if (b - h * sc < yTop) sc = Math.max(0f, (b - yTop) / h);
+        if (!(sc > 0f)) return false;
+        bw = w * sc;
+        out[0] = CENTER_X - bw * 0.5f; out[1] = b - h * sc; out[2] = out[0] + bw; out[3] = b;
+        return true;
     }
 
     private static float fitPass(ClusterHold h, int[] idx, int n, float[] scale, float[] out) {
@@ -171,12 +226,12 @@ final class WarriorsCompanionLayout {
         return Math.min(OBJ_FIT_W / bw, OBJ_FIT_H / bh);
     }
 
-    /** Slot for an objective whose (held) source size is bw x bh: out of the screen's right edge, as on the top screen, on the OBJ_CY line. */
+    /** Fit the objective below the tabs, aligned with the right edge. */
     static boolean objectiveSlot(float bw, float bh, float[] out) {
         float s = objectiveScale(bw, bh);
         if (s <= 0f) return clear(out);
         float sw = bw * s, sh = bh * s, left = LOGIC_W - sw;
-        float top = Math.max(4f, OBJ_CY - sh * 0.5f);
+        float top = OBJ_TOP;
         out[0] = left; out[1] = top; out[2] = left + sw; out[3] = top + sh;
         return true;
     }
@@ -187,6 +242,91 @@ final class WarriorsCompanionLayout {
         if (lx >= TAB0_HIT_L && lx < TAB_SPLIT) return 0;
         if (lx >= TAB_SPLIT && lx <= LOGIC_W) return 1;
         return -1;
+    }
+
+    /* Flight HUD bands and the dialogue pill: placed around what is already on screen. */
+    static final float BAND_PAD = 12f, BAND_MIN_SCALE = 0.55f, BAND_SCALE_STEP = 0.05f;
+    /** The weapons strip spans both weapon panels; below this it is too small to read, so it takes a lower row first. */
+    static final float WEAPONS_MIN_SCALE = 0.75f;
+    static final int FLY_STREAMS = 5, FLY_WEAPONS = 0, FLY_GEAR = 1, FLY_KEYS = 2, FLY_TALK = 3, FLY_BALLOONS = 4;
+    static final int MAX_OBSTACLES = 16, BAND_ALIGN_LEFT = -1, BAND_ALIGN_CENTER = 0, BAND_ALIGN_RIGHT = 1;
+
+    /**
+     * Place a w x h source band at the largest scale (maxScale down to BAND_MIN_SCALE) that fits between FRAME_L and
+     * FRAME_R without touching any obstacle (4 floats each). Candidate rows are tried in order: from yTop downward under
+     * each obstacle, or, when fromBottom, from yBottom upward above each obstacle. Writes the rect to out; false if none.
+     */
+    static boolean placeBand(float w, float h, float maxScale, float yTop, float yBottom, boolean fromBottom,
+                             int align, float[] obs, int nObs, float[] out) {
+        return placeBand(w, h, maxScale, BAND_MIN_SCALE, yTop, yBottom, fromBottom, align, obs, nObs, out);
+    }
+
+    /** placeBand with its own smallest acceptable scale (at least BAND_MIN_SCALE). */
+    static boolean placeBand(float w, float h, float maxScale, float minScale, float yTop, float yBottom, boolean fromBottom,
+                             int align, float[] obs, int nObs, float[] out) {
+        if (w <= 0f || h <= 0f || yBottom <= yTop) return false;
+        float floor = Math.max(BAND_MIN_SCALE, Math.min(minScale, maxScale));
+        int n = Math.min(Math.max(nObs, 0), MAX_OBSTACLES);
+        for (int c = -1; c < n; c++) {
+            float edge = c < 0 ? (fromBottom ? yBottom : yTop)
+                    : (fromBottom ? obs[c * 4 + 1] - BAND_PAD : obs[c * 4 + 3] + BAND_PAD);
+            if (edge < yTop - E_PX || edge > yBottom + E_PX) continue;
+            int steps = Math.max(0, Math.round((maxScale - floor) / BAND_SCALE_STEP));
+            for (int k = 0; k <= steps; k++) {
+                float sc = maxScale - k * BAND_SCALE_STEP, bh = h * sc, bw = w * sc;
+                float t = fromBottom ? edge - bh : edge, b = t + bh;
+                if (t < yTop - E_PX || b > yBottom + E_PX) continue;
+                if (fitGap(bw, t, b, align, obs, n, out)) { out[1] = t; out[3] = b; return true; }
+            }
+        }
+        return false;
+    }
+
+    private static final float E_PX = 0.5f;
+
+    /**
+     * placeBand, or, when no free span exists, the same band drawn over the HUD at the largest scale (up to maxScale)
+     * that fits [FRAME_L, FRAME_R] x [yTop, yBottom]. The renderer has already moved the element's draws to this
+     * screen, so it must be drawn somewhere: overlapping another panel is better than showing on neither screen.
+     * Returns false only for an empty band or an empty area.
+     */
+    static boolean placeBandOrOverlap(float w, float h, float maxScale, float yTop, float yBottom, boolean fromBottom,
+                                      int align, float[] obs, int nObs, float[] out) {
+        return placeBandOrOverlap(w, h, maxScale, BAND_MIN_SCALE, yTop, yBottom, fromBottom, align, obs, nObs, out);
+    }
+
+    /** As above, preferring rows that allow at least preferScale before accepting any smaller one. */
+    static boolean placeBandOrOverlap(float w, float h, float maxScale, float preferScale, float yTop, float yBottom,
+                                      boolean fromBottom, int align, float[] obs, int nObs, float[] out) {
+        if (preferScale > BAND_MIN_SCALE
+                && placeBand(w, h, maxScale, preferScale, yTop, yBottom, fromBottom, align, obs, nObs, out)) return true;
+        if (placeBand(w, h, maxScale, yTop, yBottom, fromBottom, align, obs, nObs, out)) return true;
+        if (w <= 0f || h <= 0f || yBottom <= yTop) return false;
+        float sc = Math.min(maxScale, Math.min(FRAME_W / w, (yBottom - yTop) / h)), bw = w * sc, bh = h * sc;
+        float x = align == BAND_ALIGN_LEFT ? FRAME_L : align == BAND_ALIGN_RIGHT ? FRAME_R - bw : CENTER_X - bw * 0.5f;
+        float t = fromBottom ? yBottom - bh : yTop;
+        out[0] = x; out[1] = t; out[2] = x + bw; out[3] = t + bh;
+        return true;
+    }
+
+    /** Widest free span in [FRAME_L, FRAME_R] over rows [t, b]; places bw in it by align. */
+    private static boolean fitGap(float bw, float t, float b, int align, float[] obs, int n, float[] out) {
+        float bestL = 0f, bestR = -1f;
+        // Gaps start at FRAME_L or just right of an obstacle; each ends at the nearest obstacle to its right.
+        for (int g = -1; g < n; g++) {
+            if (g >= 0 && !(obs[g * 4 + 1] < b && obs[g * 4 + 3] > t)) continue;
+            float l = g < 0 ? FRAME_L : obs[g * 4 + 2] + BAND_PAD, r = FRAME_R;
+            for (int k = 0; k < n; k++) {
+                if (!(obs[k * 4 + 1] < b && obs[k * 4 + 3] > t)) continue;
+                if (obs[k * 4 + 2] + BAND_PAD > l && obs[k * 4] - BAND_PAD < l) { r = -1f; break; }   // l is inside k
+                if (obs[k * 4] - BAND_PAD >= l) r = Math.min(r, obs[k * 4] - BAND_PAD);
+            }
+            if (r - l > bestR - bestL) { bestL = l; bestR = r; }
+        }
+        if (bestR - bestL < bw) return false;
+        float x = align == BAND_ALIGN_LEFT ? bestL : align == BAND_ALIGN_RIGHT ? bestR - bw : (bestL + bestR - bw) * 0.5f;
+        out[0] = x; out[2] = x + bw;
+        return true;
     }
 
     /** Status setting row under a logical touch point, or -1. */
@@ -309,112 +449,55 @@ final class WarriorsCompanionLayout {
     }
 
     /**
-     * Visible-content scan of a HUD bitmap on a SCAN_STEP grid, fed one sampled row at a time (the caller reads
-     * the row; no allocation here). Occupied rows form bands; a band ends after SCAN_MIN_GAP source pixels of
-     * empty rows. Each band's content bounds, padded by SCAN_PAD, is one cluster (at most MAX_CLUSTERS).
+     * The left-HUD atlas as the renderer packed it: one part per source family (status, allies, combo, buttons, KO),
+     * each with the screen rect its own draws covered and its band in the atlas bitmap. No pixels are inspected.
      */
-    static final class ClusterScan {
-        private final int[] rowMin = new int[MAX_SCAN_ROWS], rowMax = new int[MAX_SCAN_ROWS];
-        final int[] x0 = new int[MAX_CLUSTERS], y0 = new int[MAX_CLUSTERS];
-        final int[] x1 = new int[MAX_CLUSTERS], y1 = new int[MAX_CLUSTERS];
-        private int rows, srcW, srcH, count;
+    static final class HudParts {
+        final int[] fam = new int[FAMILIES], x0 = new int[FAMILIES], y0 = new int[FAMILIES];
+        final int[] x1 = new int[FAMILIES], y1 = new int[FAMILIES], atlasY = new int[FAMILIES];
+        private int count;
 
-        void begin(int w, int h) {
-            srcW = Math.max(0, Math.min(w, MAX_SCAN_WIDTH)); srcH = Math.max(0, h); count = 0;
-            rows = Math.min(MAX_SCAN_ROWS, (srcH + SCAN_STEP - 1) / SCAN_STEP);
+        /** From native: p[0] seq, p[1] n, then n x {family, sx, sy, w, h, atlasY}; malformed entries are skipped. */
+        void set(int[] p) {
+            count = 0;
+            if (p == null || p.length < 2) return;
+            int n = Math.min(p[1], FAMILIES);
+            for (int k = 0; k < n && 2 + 6 * k + 5 < p.length; k++) {
+                int o = 2 + 6 * k, f = p[o], w = p[o + 3], h = p[o + 4];
+                if (f < 0 || f >= FAMILIES || w <= 0 || h <= 0 || p[o + 5] < 0) continue;
+                fam[count] = f; x0[count] = p[o + 1]; y0[count] = p[o + 2];
+                x1[count] = p[o + 1] + w; y1[count] = p[o + 2] + h; atlasY[count] = p[o + 5];
+                count++;
+            }
         }
 
-        int rowCount() { return rows; }
-        int srcHeight() { return srcH; }
-        int rowY(int i) { return i * SCAN_STEP; }
         int count() { return count; }
-
-        /** Sampled row i from px[off .. off + srcW). */
-        void row(int i, int[] px, int off) {
-            if (i < 0 || i >= rows) return;
-            int mn = Integer.MAX_VALUE, mx = -1;
-            for (int x = 0; x < srcW; x += SCAN_STEP) {
-                if ((px[off + x] >>> 24) > SCAN_ALPHA) { if (x < mn) mn = x; mx = x; }
-            }
-            rowMin[i] = mn; rowMax[i] = mx;
-        }
-
-        void finish() {
-            int start = -1, last = -1, empty = 0, mn = Integer.MAX_VALUE, mx = -1;
-            for (int i = 0; i < rows; i++) {
-                if (rowMax[i] >= 0) {
-                    if (start < 0) { start = i; mn = Integer.MAX_VALUE; mx = -1; }
-                    last = i; empty = 0;
-                    mn = Math.min(mn, rowMin[i]); mx = Math.max(mx, rowMax[i]);
-                } else if (start >= 0 && (++empty) * SCAN_STEP >= SCAN_MIN_GAP) {
-                    emit(start, last, mn, mx);
-                    start = -1;
-                }
-            }
-            if (start >= 0) emit(start, last, mn, mx);
-        }
-
-        private void emit(int first, int last, int mn, int mx) {
-            int l = Math.max(0, mn - SCAN_PAD), t = Math.max(0, first * SCAN_STEP - SCAN_PAD);
-            int r = Math.min(srcW, mx + SCAN_STEP + SCAN_PAD), b = Math.min(srcH, (last + 1) * SCAN_STEP + SCAN_PAD);
-            if (count >= MAX_CLUSTERS || (r - l) * (b - t) < SCAN_MIN_AREA) return;
-            x0[count] = l; y0[count] = t; x1[count] = r; y1[count] = b;
-            count++;
-        }
-
-        /** Whole-image convenience (tests, offline tools): argb row-major, stride w. */
-        void scan(int[] argb, int w, int h) {
-            begin(w, h);
-            for (int i = 0; i < rows; i++) row(i, argb, rowY(i) * w);
-            finish();
-        }
     }
 
-    /**
-     * Clusters kept stable over time: a detection is matched to the held cluster it overlaps vertically; held
-     * bounds grow at once and shrink only to the union seen over the last SIZE_HOLD_MS window, so animating
-     * sprites do not move the layout; a held cluster not seen for SIZE_HOLD_MS is dropped.
-     */
     static final class ClusterHold {
         private final float[] x0 = new float[MAX_CLUSTERS], y0 = new float[MAX_CLUSTERS];
         private final float[] x1 = new float[MAX_CLUSTERS], y1 = new float[MAX_CLUSTERS];
         private final float[] wx0 = new float[MAX_CLUSTERS], wy0 = new float[MAX_CLUSTERS];
         private final float[] wx1 = new float[MAX_CLUSTERS], wy1 = new float[MAX_CLUSTERS];
+        private final float[] cx0 = new float[MAX_CLUSTERS], cy0 = new float[MAX_CLUSTERS];
+        private final float[] cx1 = new float[MAX_CLUSTERS], cy1 = new float[MAX_CLUSTERS];
+        private final int[] atlasY = new int[MAX_CLUSTERS];
         private final long[] until = new long[MAX_CLUSTERS], seen = new long[MAX_CLUSTERS];
         private final boolean[] live = new boolean[MAX_CLUSTERS], hit = new boolean[MAX_CLUSTERS];
-        private float srcH;
 
-        void ingest(ClusterScan s, long now) {
-            srcH = s.srcHeight();
+        /** Slot i holds source family i: a family keeps its slot whatever moves on screen. */
+        void ingest(HudParts s, long now) {
             for (int i = 0; i < MAX_CLUSTERS; i++) hit[i] = false;
             for (int j = 0; j < s.count(); j++) {
-                int i = match(s.y0[j], s.y1[j]);
-                if (i < 0) i = free();
-                if (i < 0) continue;
+                int i = s.fam[j];
                 update(i, s.x0[j], s.y0[j], s.x1[j], s.y1[j], now);
+                cx0[i] = s.x0[j]; cy0[i] = s.y0[j]; cx1[i] = s.x1[j]; cy1[i] = s.y1[j]; atlasY[i] = s.atlasY[j];
                 hit[i] = true;
             }
             for (int i = 0; i < MAX_CLUSTERS; i++) {
                 long d = now - seen[i];
-                if (live[i] && !hit[i] && (d >= SIZE_HOLD_MS || d < 0L || overlapsHit(i))) live[i] = false;
+                if (live[i] && !hit[i] && (d >= SIZE_HOLD_MS || d < 0L)) live[i] = false;
             }
-        }
-
-        private boolean overlapsHit(int i) {
-            for (int k = 0; k < MAX_CLUSTERS; k++) {
-                if (live[k] && hit[k] && y0[i] < y1[k] && y1[i] > y0[k]) return true;
-            }
-            return false;
-        }
-
-        private int match(float t, float b) {
-            for (int i = 0; i < MAX_CLUSTERS; i++) if (live[i] && !hit[i] && t < y1[i] && b > y0[i]) return i;
-            return -1;
-        }
-
-        private int free() {
-            for (int i = 0; i < MAX_CLUSTERS; i++) if (!live[i]) return i;
-            return -1;
         }
 
         private void update(int i, float l, float t, float r, float b, long now) {
@@ -451,16 +534,16 @@ final class WarriorsCompanionLayout {
         }
 
         boolean live(int i) { return live[i]; }
-        boolean overlapsLive(int i) {
-            for (int k = 0; k < MAX_CLUSTERS; k++) {
-                if (k != i && live[k] && y0[i] < y1[k] && y1[i] > y0[k]) return true;
-            }
-            return false;
-        }
-        /** True for a cluster lying wholly in the lower half of the strip and reaching its bottom BOTTOM_ANCHOR. */
+        /** By source family: the KO and level counter is pinned bottom-left, the button guide bottom-right. */
         boolean anchoredBottom(int i) {
-            return live[i] && srcH > 0f && y0[i] >= srcH * 0.5f && y1[i] >= srcH * (1f - BOTTOM_ANCHOR);
+            return live[i] && (i == FAM_KO || i == FAM_BUTTONS);
         }
+        /** This frame's screen rect of family i (inside the held rect) and its band in the atlas. */
+        float curLeft(int i) { return cx0[i]; }
+        float curTop(int i) { return cy0[i]; }
+        float curRight(int i) { return cx1[i]; }
+        float curBottom(int i) { return cy1[i]; }
+        int atlasTop(int i) { return atlasY[i]; }
         float left(int i) { return x0[i]; }
         float top(int i) { return y0[i]; }
         float right(int i) { return x1[i]; }
@@ -519,7 +602,7 @@ final class WarriorsCompanionLayout {
         final Slot map = new Slot(), obj = new Slot();
         final Slot[] hudParts = new Slot[MAX_CLUSTERS];
         final ClusterHold clusters = new ClusterHold();
-        private final ClusterScan scan = new ClusterScan();
+        private final HudParts parts = new HudParts();
         private final Spring tab = new Spring(ALPHA_EPS), dim = new Spring(ALPHA_EPS);
         private final Presence mapP = new Presence(), hudP = new Presence(), objP = new Presence();
         private final Hold objHold = new Hold();
@@ -531,13 +614,10 @@ final class WarriorsCompanionLayout {
             for (int i = 0; i < MAX_CLUSTERS; i++) hudParts[i] = new Slot();
         }
 
-        /** The scan the view fills from the HUD bitmap (begin, row..., finish), then hands over with ingestHud. */
-        ClusterScan hudScan() {
-            return scan;
-        }
-
-        void ingestHud(long now) {
-            clusters.ingest(scan, now);
+        /** The left-HUD source parts of the latest atlas (see HudParts.set). */
+        void ingestHud(int[] p, long now) {
+            parts.set(p);
+            clusters.ingest(parts, now);
         }
 
         /** Advance targets for this frame; returns true while anything is still moving. */
@@ -593,7 +673,7 @@ final class WarriorsCompanionLayout {
             }
             objHold.sample(w, h, now);
             objectiveSlot(objHold.w(), objHold.h(), tmp);
-            obj.show(tmp, now, OBJ_APPEAR_DY, 0f);
+            obj.show(tmp, now, 0f, 0f);
         }
 
         /** 0 on the tactical tab, 1 on the status tab, in between while switching. */

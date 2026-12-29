@@ -1,5 +1,5 @@
 """The launcher's game page (android/app GameSettings.java with MainActivity.gameTab, Ui.java: ⋯ on a card opens it; tabs Performance, Saves, Storage): every per-game setting still has its row and its
-picker or switch, rows keep their titles short enough for one line on a phone, and the page's parts (Recommended / Custom, the sections, the wide window's rail)
+picker or switch, rows keep their titles short enough for one line on a phone, and the page's parts (the sections, the wide window's rail)
 are there. Source checks only: the look is checked on the phone (android/README.md, The launcher)."""
 import re
 import unittest
@@ -25,27 +25,22 @@ class GameSettingsPage(unittest.TestCase):
         self.gs = (SRC / 'GameSettings.java').read_text(encoding='utf-8')
 
     def test_every_setting_reachable(self):
-        for call in ('presets(a, g, again)', 'resolution(a, g, again)', 'scene(a, g, again)', 'upscaler(a, g, again)', 'sharpness(a, g, again)', 'dlssMode(a, g, again)',
-                     'clarity(a, g, again)', 'dlssSharp(a, g, again)', 'display(a, g, again)', 'aspect(a, g, again)', 'cap(a, g, again)', 'drs(a, g, again)',
+        for call in ('resolution(a, g, again)', 'upscaler(a, g, again)', 'sharpness(a, g, again)', 'display(a, g, again)', 'cap(a, g, again)',
                      'driver(a, g, again)', 'gpuTiming(a, g, again)', 'language(a, g, again)', 'xbox(a, g, again)', 'PadMapUi.forGame(a, g, again)', 'env(a, g, again)',
-                     'Prefs.resetGame(a, id)', 'Prefs.backToRecommended(a, id)'):
+                     'Prefs.resetGame(a, id)'):
             self.assertIn(call, self.gs, f'{call}: its row is gone')
-        for setter in ('fullVegetation', 'skipLayers', 'hold60', 'decouple', 'instancedDraws', 'classicPasses', 'psoAsync', 'ramSaver', 'pauseOnReturn', 'pinThreads'):
+        for setter in ('instancedDraws', 'classicPasses', 'psoAsync', 'ramSaver', 'pauseOnReturn', 'pinThreads'):
             self.assertIn(f'Prefs.{setter}(a, id, on)', self.gs, f'{setter}: its switch is gone')
         self.assertIn('Prefs.rumbleOwn(a, id, ', self.gs)
-        self.assertIn('Prefs.gameOption(a, id, opt.env, checked)', self.gs, "the profile's options")
 
     def test_short_titles(self):
         t = titles(self.gs)
         self.assertGreater(len(t), 25)
         for s in t: self.assertLessEqual(len(s), MAX_TITLE, f'"{s}" does not fit on one line')
-        self.assertIn('Hidden layers off', t)
-        self.assertIn('hid.badge("Experimental")', self.gs, 'the speedhack says it is experimental')
 
     def test_sections(self):
         for key, label in (('picture', 'Picture'), ('speed', 'Speed'), ('options', 'Game options'), ('controls', 'Controls'), ('advanced', 'Advanced')):
             self.assertIn(f'"{key}", ', self.gs); self.assertIn(f'"{label}")', self.gs)
-        self.assertIn('new Ui.Segmented(a, new String[] {"Recommended", "Custom"}', self.gs)
         self.assertIn('screenWidthDp >= 600', self.gs, 'a wide window gets the left column')
         self.assertIn('Ui.navItem(a, e, labels[k]', self.gs, 'the left column lists the tabs'); self.assertIn('column(a, content, all, reset)', self.gs)
         self.assertNotIn('Ui.sheet(a, "Game settings', self.gs, 'a page, not a dialog')
@@ -75,7 +70,7 @@ class GameSettingsPage(unittest.TestCase):
 
     def test_switch_lines_follow_the_switch(self):   # a switch's second line says what its state does, never the opposite state
         self.assertIn('says(); });   // the value line follows the switch', (SRC / 'Ui.java').read_text(encoding='utf-8'))
-        for name in ('hold', 'full', 'vegetation', 'hid'): self.assertRegex(self.gs, name + r'(\.badge\("Experimental"\))?\.says\(', name)
+        self.assertRegex(self.gs, r'\)\)\s*\.says\(', 'switch rows say what each state does')
         self.assertNotIn('Off: drops to 30', self.gs)
         self.assertNotIn('Long-press', self.gs, 'no row has a long press')
         self.assertNotIn('.help(', self.gs)
@@ -86,11 +81,7 @@ class GameSettingsPage(unittest.TestCase):
         self.assertIn('value.setMaxLines(8);', row, 'a description wraps instead of being cut')
         self.assertLess(row.index('col.addView(value'), row.index('col.addView(tags'), 'the tags on their own line, under the text')
         self.assertIn('Setting status(CharSequence s)', ui)
-        self.assertIn('s.value(opt.description);', self.gs, "an option's row always says what it does")
-        self.assertIn("Needs Prepare again: patches the game's code", self.gs, 'and why it needs Prepare again: code, not shaders')
         self.assertNotIn('Needs Prepare again (Storage', self.gs)
-        self.assertIn('optionIcon(opt.env)', self.gs)
-        for env, icon in (('DM_OOT_MAX_RESOLUTION', '🔭'), ('DM_OOT_TEXTURE_POOL_X2', '🧠'), ('DM_OOT_FPS_UNLOCK', '⏩')): self.assertIn(icon, self.gs, env)
         self.assertNotIn('"Default · "', (SRC / 'PadMapUi.java').read_text(encoding='utf-8'), 'Button mapping never reads Default · Default')
 
     def test_option_descriptions_for_players(self):   # game.tsv option rows: plain sentences for the player, no developer wording

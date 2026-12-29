@@ -11,8 +11,8 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 /**
- * A slider over named steps, on DrsSlider's pattern: the title "<label>: <step's name>", optional words under the two ends. The in-game panel applies each step at once;
- * Game settings picks it in a dialog with "Default (...)" first. Used by the DLSS stand-in's Motion clarity and Temporal sharpness (DlssTune, GameUpscaler)
+ * A slider over named steps: the title "<label>: <step's name>", optional words under the two ends. The in-game panel applies each step at once;
+ * Game settings picks it in a dialog with "Default (...)" first. Used by Motion sensitivity (GameSettings, the in-game panel)
  */
 final class StepSlider {
     private StepSlider() {}

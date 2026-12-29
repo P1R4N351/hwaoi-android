@@ -1400,7 +1400,7 @@ public final class MainActivity extends Activity {
         if (!b.ok()) {
             android.util.Log.w("nxnative", g.titleId + " " + g.gameDir + " with pack " + g.packDir + ": " + b.label() + ": " + b.detail);
             Problem s = new Problem(b.label(), dump && (b.kind == BuildCheck.Kind.OTHER_BUILD || b.kind == BuildCheck.Kind.MISSING));   // Prepare makes a pack of the dump's build; it cannot fix unreadable files, an unsupported build or another version's data
-            s.anyway = b.kind == BuildCheck.Kind.UNSUPPORTED || b.kind == BuildCheck.Kind.ROMFS;
+            s.anyway = b.kind == BuildCheck.Kind.UNSUPPORTED;
             s.reason = s.anyway ? Tx.s(R.string.home_unsupported_version_parts_of_the) : s.prepare ? Tx.s(R.string.home_the_pack_is_for_another) : "";
             s.detail = b.message + "\n\n" + b.detail + "\nPack: " + pd;
             return s;
@@ -1780,8 +1780,6 @@ public final class MainActivity extends Activity {
         if (GameCopy.activityResult(this, request, data)) return;
         if (PackUi.documentResult(this, request, data.getData())) return;
         if (SaveUi.documentResult(this, request, data.getData())) return;
-        if (CheatsUi.documentResult(this, request, data.getData())) return;
-        if (ModsUi.documentResult(this, request, data.getData())) return;
         if (request == PICK_NUP_HERE) { nupHere(data.getData()); return; }
         if (request == PICK_NUP) {
             String p = PathUtil.documentToPath(data.getData());
@@ -2098,7 +2096,7 @@ public final class MainActivity extends Activity {
         if (bad != null) {
             BuildCheck.Result b = BuildCheck.build(p, gd);
             boolean untested = p.unfinishedModule() == null && PackCheck.rewriting(this, p.dir, gd, p.titleId) == null
-                    && (b.kind == BuildCheck.Kind.UNSUPPORTED || b.kind == BuildCheck.Kind.ROMFS);
+                    && (b.kind == BuildCheck.Kind.UNSUPPORTED);
             if (!untested) {
                 int cut = bad.indexOf("\n\n");   // BuildCheck: the build IDs that differ follow the sentence
                 packProblem(g, cut > 0 ? bad.substring(0, cut) : bad, cut > 0 ? bad.substring(cut + 2) : "", pickPack);

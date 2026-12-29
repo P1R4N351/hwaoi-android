@@ -19,7 +19,7 @@ final class BuildCheck {
     private BuildCheck() {}
 
     /** What {@link #build} found: OK, or the kind of problem, a sentence for the user (message) and the build IDs compared (detail, for the card and the log) */
-    enum Kind { OK, OTHER_BUILD, MISSING, UNREADABLE, UNSUPPORTED, ROMFS }
+    enum Kind { OK, OTHER_BUILD, MISSING, UNREADABLE, UNSUPPORTED }
 
     static final class Result {
         final Kind kind;
@@ -36,7 +36,6 @@ final class BuildCheck {
                 case MISSING: return "Pack is for another update";
                 case UNREADABLE: return "Game file cannot be read";
                 case UNSUPPORTED: return "Unsupported game version";
-                case ROMFS: return "Game data of another version";
                 default: return null;
             }
         }
@@ -202,17 +201,6 @@ final class BuildCheck {
                 return new Result(Kind.UNSUPPORTED, Words.s("err_the_pack_is_for", "The pack is for ") + name + " (" + Profile.versionName(parse(p.version)) + Words.s("err_a_version_this_app_does", "), a version this app does not support (it supports ")
                         + prof.supportedShort() + ").", (row == null ? "pack version " + p.version + ", app supports " + s : bad.toString()) + "\n" + prof.supported());
             }
-        }
-        // its RomFS is the data of that version (RomfsCheck: game.tsv romfs_check), else the game takes another version's data and may crash. The version the message
-        // names is the build's own (its profile row's), not the folder it was found in: a base/ that holds an update's code needs that update's RomFS (Forgejo #417)
-        String romfs;
-        try { romfs = p.romfsPath(game); } catch (IOException e) { romfs = null; }
-        long codeVersion = parse(gv);
-        for (Map.Entry<Long, Map<String, String>> row : sup.entrySet()) if (sameBuild(row.getValue(), want)) { codeVersion = row.getKey(); break; }
-        String bad = RomfsCheck.check(prof, romfs, want.get("main"), codeVersion);
-        if (bad != null) {
-            int a = bad.indexOf('('), b = bad.lastIndexOf(").");
-            return new Result(Kind.ROMFS, bad, a >= 0 && b > a ? bad.substring(a + 1, b) : bad);
         }
         return OK;
     }

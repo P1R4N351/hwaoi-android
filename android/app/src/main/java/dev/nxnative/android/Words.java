@@ -3,7 +3,7 @@ package dev.nxnative.android;
 import java.util.Locale;
 
 /**
- * The launcher's text in the classes that run without Android (Profile, Recommend, Job, PrepareText, Readiness ... : the JVM tests compile them with a plain javac).
+ * The launcher's text in the classes that run without Android (Profile, Job, PrepareText, Readiness ... : the JVM tests compile them with a plain javac).
  * {@code Words.s("key", "English")} gives the English given there while no source is set (the tests, the host's tools); the app sets {@link #source} once
  * (NxApp) to the string resources, and the same key in res/values-&lt;lang&gt;/strings.xml answers in the app's language. The English in the code must equal
  * the English of the key in res/values/strings.xml (dm/tools/tests/test_android_languages.py checks it), so a new text is one line here and one in strings.xml.

@@ -18,6 +18,20 @@ enum {
     KTGL_WID_KO_COUNT     = 13,
     KTGL_WID_ITEMS        = 14,
     KTGL_WID_COUNT        = 15,
+    /* AoI-only subparts inherit the minimap destination, outside the override table. */
+    KTGL_WID_MM_LABEL     = KTGL_WID_COUNT,
+    KTGL_WID_MM_LINK      = KTGL_WID_COUNT + 1,
+    KTGL_WID_PICKUP       = KTGL_WID_MM_LINK + 1,
+    KTGL_WID_CURRENCY     = KTGL_WID_PICKUP + 1,
+    KTGL_WID_ESCORT_HP    = KTGL_WID_CURRENCY + 1,
+    /* AoI flight HUD: ZL/ZR weapon panels, the gear level icons and the sky key guide. */
+    KTGL_WID_AIR          = KTGL_WID_ESCORT_HP + 1,
+    KTGL_WID_GEAR         = KTGL_WID_AIR + 1,
+    KTGL_WID_AIR_KEYS     = KTGL_WID_GEAR + 1,
+    /* AoI new-mission banner: shown briefly on the game screen, never captured. */
+    KTGL_WID_BANNER       = KTGL_WID_AIR_KEYS + 1,
+    KTGL_WID_BALLOON      = KTGL_WID_BANNER + 1,
+    KTGL_WID_LAST         = KTGL_WID_BALLOON,
     KTGL_WID_FLAG_BG      = 0x80
 };
 

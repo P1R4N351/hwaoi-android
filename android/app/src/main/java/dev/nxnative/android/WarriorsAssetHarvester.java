@@ -41,12 +41,32 @@ final class WarriorsAssetHarvester {
     private volatile String source = "NONE";
     private volatile boolean scanning, suppressed;
 
+    private volatile Bitmap pickup;
+    Bitmap pickup() { return pickup; }
+    void setPickup(Bitmap bmp) { pickup = bmp; }
+    private volatile Bitmap currency;
+    /** Flight HUD streams: 0 weapons, 1 gear levels, 2 key guide, 3 dialogue. */
+    private final java.util.concurrent.atomic.AtomicReferenceArray<Bitmap> fly =
+            new java.util.concurrent.atomic.AtomicReferenceArray<>(WarriorsCompanionLayout.FLY_STREAMS);
+    void setFly(int k, Bitmap bmp) { fly.set(k, bmp); }
+    void copyFly(Bitmap[] out) { for (int k = 0; k < out.length && k < fly.length(); k++) out[k] = fly.get(k); }
+    Bitmap currency() { return currency; }
+    void setCurrency(Bitmap bmp) { currency = bmp; }
+    private volatile Bitmap mapAlert;
+    private volatile boolean mapAlertTop;
+    Bitmap mapAlert() { return mapAlert; }
+    boolean mapAlertTop() { return mapAlertTop; }
+    void setMapAlert(Bitmap bmp, boolean top) { mapAlertTop = top; mapAlert = bmp; }
     Bitmap minimap() { return minimap; }
     void setMinimap(Bitmap bmp) { minimap = bmp; }
     Bitmap objective() { return objective; }
     void setObjective(Bitmap bmp) { objective = bmp; }
     Bitmap leftHud() { return leftHud; }
     void setLeftHud(Bitmap bmp) { leftHud = bmp; }
+    /** The source parts of leftHud (WarriorsCompanionLayout.HudParts.set); replaced, never mutated, per update. */
+    private volatile int[] leftHudParts;
+    int[] leftHudParts() { return leftHudParts; }
+    void setLeftHudParts(int[] parts) { leftHudParts = parts; }
     Bitmap backdrop() { return backdrop; }
     Bitmap filter() { return filter; }
     Bitmap glyph() { return glyph; }

@@ -2,6 +2,7 @@
 package dev.nxnative.android;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.os.SystemClock;
 import android.view.MotionEvent;
@@ -38,11 +39,14 @@ final class WarriorsCompanionView extends View {
         setFocusable(false);
     }
 
+    private final Bitmap[] fly = new Bitmap[WarriorsCompanionLayout.FLY_STREAMS];
+
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        art.copyFly(fly);
         boolean moving = draw.drawAll(canvas, model, art.backdrop(), art.filter(), art.glyph(),
                 art.borderFrieze(), art.borderEdge(), art.borderSide(),
-                art.minimap(), art.objective(), art.leftHud(),
+                art.minimap(), art.mapAlert(), art.mapAlertTop(), art.objective(), art.leftHud(), art.leftHudParts(), art.pickup(), art.currency(), fly,
                 getWidth(), getHeight(), SystemClock.elapsedRealtime());
         if (moving) postInvalidateOnAnimation();
     }

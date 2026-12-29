@@ -11,7 +11,7 @@ import android.opengl.GLES20;
 /**
  * What the launcher's own process can ask of the GPU without loading a host or a Vulkan driver: GLES's vendor, renderer and version strings from a 1x1 pbuffer
  * context, once a process, off the main thread (MainActivity's start). The renderer names the GPU in the game page's chip ("Adreno 840"); vendor and version give
- * the phone's own driver stand-in facts (Recommend.glFacts) until a readiness check has answered on it, so recommended settings show before the first game start.
+ * the phone's own driver stand-in facts (DriverFacts.glFacts) until a readiness check has answered on it.
  */
 final class GpuGl {
     private GpuGl() {}
@@ -32,7 +32,7 @@ final class GpuGl {
         Context app = c.getApplicationContext();
         new Thread(() -> {
             query();
-            Prefs.rememberGlFacts(app, Recommend.glFacts(vendor, version));
+            Prefs.rememberGlFacts(app, DriverFacts.glFacts(vendor, version));
             done = true;
             android.util.Log.i("nxnative", "GLES: " + vendor + " / " + renderer + " / " + version);
             if (then != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(then);
