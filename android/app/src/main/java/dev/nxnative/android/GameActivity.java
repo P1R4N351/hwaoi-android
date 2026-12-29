@@ -1087,17 +1087,42 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
         if (!code && base == null) return false;
 
-        AlertDialog dialog = code ? Ui.gameDialog(this).setTitle(R.string.game_mod_code_title)
-                .setMessage(R.string.game_mod_code_preparing).setCancelable(false).create()
-                : Ui.gameDialog(this).setTitle(R.string.game_mod_shaders_preparing)
-                .setMessage(R.string.game_mod_shaders_preparing_note)
+        AlertDialog.Builder builder = Ui.gameDialog(this);
+        if (code) builder.setTitle(R.string.game_mod_code_preparing).setCancelable(false);
+        else builder.setTitle(R.string.game_mod_checking)
                 .setNegativeButton(R.string.game_mod_shaders_play_without, (d, w) -> continueWithModShaders(null))
-                .setOnCancelListener(d -> continueWithModShaders(null)).create();
+                .setOnCancelListener(d -> continueWithModShaders(null));
+        Context context = builder.getContext();
+        LinearLayout box = new LinearLayout(context);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = Ui.dp(context, 24);
+        box.setPadding(pad, Ui.dp(context, 12), pad, Ui.dp(context, 8));
+        android.widget.ProgressBar bar = Ui.progress(context);
+        bar.setIndeterminateTintList(bar.getProgressTintList());
+        bar.setIndeterminate(true);
+        box.addView(bar, Ui.fill());
+        TextView count = Ui.small(context, "");
+        count.setGravity(Gravity.END);
+        count.setVisibility(View.GONE);
+        box.addView(count, Ui.fill());
+        AlertDialog dialog = builder.setView(box).create();
         modShadersDialog = dialog;
         dialog.show();
         android.os.ResultReceiver reply = new android.os.ResultReceiver(ui) {
             @Override protected void onReceiveResult(int status, Bundle data) {
                 if (modShadersDialog != dialog || isDestroyed() || isFinishing()) return;
+                if (status == LayerService.MOD_PROGRESS) {
+                    if (data == null) return;
+                    dialog.setTitle(data.getInt(LayerService.MOD_STAGE));
+                    int percent = data.getInt(LayerService.MOD_PERCENT, -1);
+                    bar.setIndeterminate(percent < 0);
+                    count.setVisibility(percent < 0 ? View.GONE : View.VISIBLE);
+                    if (percent >= 0) {
+                        bar.setProgress(percent);
+                        count.setText(java.text.NumberFormat.getPercentInstance().format(percent / 100.0));
+                    }
+                    return;
+                }
                 if (code) {
                     modCodeDir = data == null ? null : data.getString(LayerService.MOD_CODE_DIR);
                     if (status != 0 || modCodeDir == null) {
@@ -2292,7 +2317,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         return new PadOrder.Pad(d.getId(), d.getDescriptor(), d.getName(), d.isExternal(), full, d.getVendorId());
     }
     /** AYN's built-in controller (the Thor's and the Odins' "Odin Controller") reports Nintendo's labels unless the system's Controller style is Xbox: its face buttons
-     *  then go by label, every other pad by position as before (OdinPad; Xbox button labels and Button mapping still win, input_android.c take) */
+     *  then go by label, as do the Joy-Con 2 Driver motion pads. Other pads go by position (OdinPad; Xbox button labels and Button mapping still win, input_android.c take) */
     private static boolean odinLabelled(int id) {
         InputDevice d = InputDevice.getDevice(id);
         return d != null && OdinPad.labelled(d.getVendorId(), d.getProductId(), d.getName(), OdinPad.style());
@@ -2355,7 +2380,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (rumble != null) rumble.route(id);
         if (padMotion != null) padMotion.attach(id);
     }
-    @Override public void onInputDeviceChanged(int id) { deviceAxes.remove(id); panelBindings.remove(id); }
+    @Override public void onInputDeviceChanged(int id) {
+        deviceAxes.remove(id);
+        panelBindings.remove(id);
+        if (padMotion != null) padMotion.changed(id);
+    }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (panel == null) return super.dispatchKeyEvent(e);   // no host for this game (onCreate): only the message is shown

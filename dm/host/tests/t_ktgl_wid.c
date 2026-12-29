@@ -41,6 +41,7 @@ void dm_nvn_set_pane_id(uint32_t id) { mock_pane_id = id; }
 typedef struct {
     _Alignas(16) uint8_t raw[0x140];
     const void *kids[16];
+    char name_buf[128];
 } SynPane;
 
 typedef struct {
@@ -56,7 +57,12 @@ static void syn_init(SynPane *p, const char *name, const void *parent, const voi
     if (!sl) sl = p;
     memcpy(p->raw + 0u, &vt, sizeof vt);
     memcpy(p->raw + KTGL_PANE_OFF_OWNER_SL, &sl, sizeof sl);
-    memcpy(p->raw + KTGL_PANE_OFF_NAME, &name, sizeof name);
+    const char *nb = NULL;
+    if (name) {
+        snprintf(p->name_buf, sizeof p->name_buf, "%s", name);
+        nb = p->name_buf;
+    }
+    memcpy(p->raw + KTGL_PANE_OFF_NAME, &nb, sizeof nb);
     memcpy(p->raw + KTGL_PANE_OFF_PARENT, &parent, sizeof parent);
 }
 
@@ -1371,7 +1377,31 @@ static void test_pane_trace_window(void) {
     ktgl_ui_tag_reset_for_test();
 }
 
+static void test_action_prompt_group(void) {
+    SynPane root, all, plate, icon, label, corner, menu;
+    syn_init(&root, "NULL_root", NULL, NULL);
+    syn_init(&all, "NULL_all", &root, &root);
+    syn_init(&icon, "PIC_icon_button_00", &all, &root);
+    syn_init(&label, "TEXT28_action", &all, &root);
+    syn_init(&plate, "PIC_btl_plt_guide_btn_action", &all, &root);
+    syn_init(&corner, "Null_guide_item_a", &root, &root);
+    syn_add_child(&root, &all);
+    syn_add_child(&root, &corner);
+    syn_add_child(&all, &icon);
+    syn_add_child(&all, &label);
+    assert(ktgl_classify_pane(&icon, &g_tb) != KTGL_WID_WORLD_MARKER);
+    syn_add_child(&all, &plate);
+    assert(ktgl_classify_pane(&plate, &g_tb) == KTGL_WID_WORLD_MARKER);
+    assert(ktgl_classify_pane(&icon, &g_tb) == KTGL_WID_WORLD_MARKER);
+    assert(ktgl_classify_pane(&label, &g_tb) == KTGL_WID_WORLD_MARKER);
+    assert(ktgl_classify_pane(&corner, &g_tb) == KTGL_WID_BTN_GUIDE);
+    syn_init(&menu, "NULL_shop_menu", NULL, NULL);
+    syn_init(&root, "NULL_root", &menu, NULL);
+    assert(ktgl_classify_pane(&icon, &g_tb) == KTGL_WID_MENU);
+}
+
 int main(void) {
+    test_action_prompt_group();
     test_pane_trace_window();
     test_portrait_flight_transition();
     test_balloon_flight_transition();

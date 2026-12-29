@@ -128,3 +128,15 @@ batch boundaries. No hook requests a flush. To verify, check both the flight
 tutorial and the boss with companion routing enabled. Confirm the upper
 display retains the reticle and lock-on, the lower display has the dialogue,
 and controls return to their normal layout after the boss.
+
+### Contextual action prompts on dual displays
+
+Recorded HUD groups sometimes assigned the lower-screen button guide tag
+to PIC_icon_button_00 and TEXT28_action while PIC_btl_plt_guide_btn_action
+stayed on top. Keep the glyph and caption on top when that plate is a
+direct sibling in NULL_all. Ordinary corner guides still use the lower
+screen. Menu classification takes precedence.
+
+Run t_ktgl_wid for the synthetic pane regression. On Thor, check specials,
+finishers and paired specials with companion routing enabled. Look for the
+letter inside the upper-screen outline throughout each prompt.

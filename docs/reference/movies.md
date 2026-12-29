@@ -279,6 +279,13 @@ CPU video exposes two indices while keeping 16 decoded slots. Other modes expose
 - **Fix:** the host no longer forces `SetDataSource` to fail.
 - **Found on:** [Metroid Dread](../../dm/games/010093801237C000/README.md).
 
+### Empty video drains marked a delayed picture as the end
+
+- **Symptom:** A looping tutorial stops on a black panel. The rest of the scene continues drawing. VP9 reports the end twice and the next decoder never starts presenting its clip.
+- **Cause:** A hardware decoder can return earlier packets' pictures on a zero-byte end-of-stream submission. The host attached the end marker to the last of those pictures. A synchronous decoder returned a separate empty buffer for the same submission.
+- **Fix:** Carry the input size through delivery. A zero-byte drain publishes its own empty marker after all delayed pictures, including overflow from the Android decoder. A final packet with data can still flag its last picture.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game).
+
 ### VP9 on host threads with libvpx
 
 - **Fix:** VP9 packets are decoded with libvpx (`dm/third_party/libvpx`) on one host thread per decoder: guest threads run on the stacks the SDK gives them, too small for libvpx. Packets are decoded in arrival order from one queue.
@@ -437,6 +444,13 @@ CPU video exposes two indices while keeping 16 decoded slots. Other modes expose
 - **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md) 1.0.0 ([PR #3173](https://github.com/seedds/nxnative/pull/3173), reported by gnosticgeek); protocol verified by disassembly on Donkey Kong Bananza (SDK 20.5.19), Mario Kart World 1.8.0 (SDK 21.4.0), Ocarina of Time (SDK 22.2.8) and Fire Emblem Fortune's Weave (SDK 22).
 
 ## Movie players
+
+### A game's neural movie upscaler holds the GPU for longer than a movie frame (Android)
+
+- **Symptom:** (Android) prerendered movies play at about 3 pictures a second, and the phone's own screens slow down while they run. The pace lines show the GPU busy for over 300 ms a frame with few draws, while `movie::Decoder` reports a few milliseconds a picture.
+- **Cause:** Switch 2 games can run the decoded picture through neural networks (Rouleau, or NDVE in the SDK's movie library) before drawing it. They are written for the console's tensor instructions, which the translator spells out as ordinary arithmetic, and the GPU they occupy is the one the phone draws its screens with. Read from the code and the frame times; the passes have not been timed one by one.
+- **Fix (a workaround):** a rewriter cut in the game's profile that takes the game's own path without the upscaler. Look for the test before the network's draw, and prefer to stop the upscaler from being made, which also saves its memory. The picture loses the network's clean-up. The networks themselves are still too slow for a phone (open).
+- **Found on:** [Tears of the Kingdom – Nintendo Switch 2 Edition](../../dm/games/0400F2C0115B6001/README.md#prerendered-movies) (323 ms a frame; the movies play normally with the cut); [Ocarina of Time](../../dm/games/0400486024DEC000/README.md) (NDVE, 47.5 ms a frame on an M-series Mac).
 
 ### Unity's video planes and checking the movie path
 

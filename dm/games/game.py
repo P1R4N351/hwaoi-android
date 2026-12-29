@@ -36,6 +36,23 @@ class Game:
     @property
     def title_id(self): return int(self.get('title_id'), 16)
 
+    def scan_builds(self):
+        """Registered versions whose Android shaders come from a full split of that build."""
+        if not self.values('shader_scan'): return {}
+        builds = self.builds()
+        out = {}
+        for row in self.values('shader_scan'):
+            if (len(row) not in (1, 2) or row[0] not in builds or row[0] in out or
+                    len(row) == 2 and not re.fullmatch('[1-9][0-9]*', row[1])):
+                raise ValueError(f'{self.id}: shader_scan needs a registered version and optional positive key count')
+            v = row[0]
+            if (v in self.words('shader_versions', '') or v in self.words('shader_covers', '') or
+                    self.table('shader_seen.tsv').is_file() or not builds[v].get('main') or
+                    sum(b.get('main') == builds[v]['main'] for b in builds.values()) != 1):
+                raise ValueError(f'{self.id}: shader_scan {v} needs a unique main outside the bundled shader builds and no selection')
+            out[v] = int(row[1]) if len(row) == 2 else None
+        return out
+
     def builds(self):
         """{version: {'display': display version, module name: build ID, ...}}"""
         out = {}
@@ -430,6 +447,8 @@ def header_one(g):
     if lan not in ('on', 'off'): sys.exit(f'{g.id}: low_ram_addr_noplace must be on or off: {lan}')
     xgs = g.get('xfb_gs', 'off')   # transform feedback captured from a geometry shader, with NVN2 control-section layouts (vka_tf.c; DM_VK_XFB_GS overrides): on / off
     if xgs not in ('on', 'off'): sys.exit(f'{g.id}: xfb_gs must be on or off: {xgs}')
+    twb = g.get('tiled_wb', 'off')   # Android: rendered mips of tracked block-linear textures written back into their storage (vka_tex.c tiled_wb_mode; DM_VK_TILED_WB overrides): on / off
+    if twb not in ('on', 'off'): sys.exit(f'{g.id}: tiled_wb must be on or off: {twb}')
     vcr = g.get('vconv_range', 'off')   # vertex attributes converted on the CPU only over the vertices each draw reads (nvn_mtl.m vc_draw_range): on / off
     if vcr not in ('on', 'off'): sys.exit(f'{g.id}: vconv_range must be on or off: {vcr}')
     mml = g.get('mem_map_limit', 'on')   # MapPhysicalMemory refused beyond the application pool, as on Horizon (hle_svc.c): on / off
@@ -493,9 +512,17 @@ def header_one(g):
     # fps_decouple skip: a game that counts frames skips the submit and present of frames behind real time through its own draw flag, at gates its patches.py OBS rows place (the
     # rewriter takes them only with this key; Mario Tennis Fever, android/mtf_speed.c); the launcher shows Full game speed at low frame rates and keeps the game's own interval
     dec = g.values('fps_decouple') if g.get('fps_decouple', '') else []
+    phx = None
     for r in dec:
+        if r and r[0] == 'phx':
+            if (len(r) != 4 or r[1] not in {b.get('main') for b in g.builds().values()}
+                    or not all(re.fullmatch(r'0x[0-9a-f]{1,8}', v) for v in r[2:])
+                    or not int(r[2], 16) or int(r[2], 16) % 8):
+                sys.exit(f'{g.id}: fps_decouple phx takes a registered main build ID, aligned offset and code fingerprint: {r}')
+            phx = r
+            continue
         if r not in (['sead'], ['step'], ['skip']): sys.exit(f"{g.id}: fps_decouple takes step (floating-point update), sead (the rewriter finds the controller; a build's own place is an OBS row of the profile's patches.py) or skip (the game's own draw flag, at OBS rows of its patches.py): {r}")
-    if len(dec) > 1: sys.exit(f"{g.id}: one fps_decouple row (sead, step or skip): {dec}")
+    if len(dec) > 1: sys.exit(f"{g.id}: one fps_decouple row (sead, step, phx or skip): {dec}")
     # fps_steps: the game's framework runs a whole number of fixed steps each frame and presents at that many vsyncs; the frame rate cap holds 60, 30 or 20 through it (hle_fpslock.c
     # steps_tick). One row per main build: <main build ID> <global offset> <member offsets to the framework, comma-separated, or -> <mode field> <step count field>: the framework is at
     # [main + global], then [that + each member]
@@ -749,10 +776,11 @@ def header_one(g):
                 else:
                     sys.exit(f'{g.id}: option unknown attribute (expected restart|live|settings, implies=<ENV>, needs=<marker>): {tok}')
     depth_copy = g.values('vk_depth_copy')
-    if depth_copy and (len(depth_copy) != 1 or len(depth_copy[0]) != 2 or
-                       not all(re.fullmatch(r'[0-9a-f]{16}', key) for key in depth_copy[0])):
-        sys.exit(f'{g.id}: vk_depth_copy takes one vertex and one fragment shader key')
-    depth_vs, depth_fs = depth_copy[0] if depth_copy else ('0', '0')
+    if depth_copy and (len(depth_copy) != 1 or len(depth_copy[0]) not in (2, 3) or depth_copy[0][2:] not in ([], ['down']) or
+                       not all(re.fullmatch(r'[0-9a-f]{16}', key) for key in depth_copy[0][:2])):
+        sys.exit(f'{g.id}: vk_depth_copy takes one vertex and one fragment shader key, and optionally down')
+    depth_vs, depth_fs = depth_copy[0][:2] if depth_copy else ('0', '0')
+    depth_down = int(bool(depth_copy) and len(depth_copy[0]) == 3)
     # Shaders whose subgroup operations run as subgroups of one invocation on Qualcomm's own driver even where the device has them (vka_shader.c single_lane, one_lane_forced;
     # a workaround, Android): one key per row
     sol = []
@@ -763,6 +791,7 @@ def header_one(g):
     fgl = fg_rows(g)   # the motion-vector frame generator's rows (vka_fgprof.c), Android
     api = g.get('device_api', '55.15')   # the NVN API major.minor version nvnDeviceGetInteger reports (hle_nvn.c)
     if not re.fullmatch(r'\d+\.\d+', api): sys.exit(f'{g.id}: device_api must be major.minor: {api}')
+    g.scan_builds()  # validate version-specific Android splits before making the catalog
     scov = g.words('shader_covers', '')   # additional registered builds verified to be covered by shader_versions' committed tables (Hades II v655360, FIFA 23 v196608)
     if scov:
         builds, sv = g.builds(), set(g.words('shader_versions', ''))
@@ -833,6 +862,9 @@ def header_one(g):
          *([f'#define DM_GAME_DLSS_INPUT_LOWER_DIV {dlo}', f'#define DM_GAME_DLSS_INPUT_UPPER_DIV {dhi}'] if dlr else []),   # without the key no lines (hle_nvn.c: 0 0, the optimal size alone)
          *twb_rows(g),   # the block-linear write-back target (vka_tex.c), Android; without the row no lines (nothing matched)
          f'#define DM_GAME_TEX_FLUSH_UPLOAD {int(tfu == "on")}',
+         f'#define DM_GAME_PHX_BUILD {q(phx[1] if phx else "")}',
+         f'#define DM_GAME_PHX_PC {phx[2] if phx else 0}',
+         f'#define DM_GAME_PHX_HASH {phx[3] if phx else 0}',
          f'#define DM_GAME_TEX_COPY_STAGING_BUILD {q(tcm[1] if tcm else "")}',
          f'#define DM_GAME_TEX_COPY_STAGING_PC {tcm[2] if tcm else 0}',
          f'#define DM_GAME_SHADER_KEY_SKIP_OFF {sko:#x}', f'#define DM_GAME_SHADER_KEY_SKIP_LEN {skl:#x}',
@@ -849,6 +881,7 @@ def header_one(g):
          f'#define DM_GAME_DRAW_BARRIERS_GAME {int(dbr == "game")}',
          f'#define DM_GAME_VCONV_RANGE {int(vcr == "on")}',
          *([f'#define DM_GAME_XFB_GS {int(xgs == "on")}'] if g.get('xfb_gs', '') else []),   # without the key no line (vka_tf.c: off)
+         *([f'#define DM_GAME_TILED_WB {int(twb == "on")}'] if g.get('tiled_wb', '') else []),   # without the key no line (vka_tex.c: off)
          f'#define DM_GAME_AV1_DAV1D {int(av1 == "dav1d")}',
          f'#define DM_GAME_PLACE_COALESCE_PCT {int(pcp) if pcp else -1}',
          *([f'#define DM_GAME_PLACE_PART_MB {int(ppm)}'] if g.get('place_part_mb', '') else []),   # without the key no line (vka_mem.c: 0, not set)
@@ -861,6 +894,7 @@ def header_one(g):
          '#define DM_GAME_WINDOW_FN {' + (', '.join(wfn) or '{"", 0, 0, 0, 0}') + '}', f'#define DM_GAME_NWINDOW_FN {len(wfn)}',
          '#define DM_GAME_SHAPE_TABLE {' + (', '.join(shp) or '{"", "", {0}}') + '}', f'#define DM_GAME_NSHAPE_TABLE {len(shp)}',
          f'#define DM_GAME_DEPTH_COPY_VS 0x{depth_vs}ull', f'#define DM_GAME_DEPTH_COPY_FS 0x{depth_fs}ull',
+         f'#define DM_GAME_DEPTH_COPY_DOWN {depth_down}',
          '#define DM_GAME_SUBGROUP_ONE_LANE {' + (', '.join(sol) or '0') + '}', f'#define DM_GAME_NSUBGROUP_ONE_LANE {len(sol)}',
          '#define DM_GAME_MESH_VEGETATION_CUT {' + (', '.join(f'0x{k}ull' for k in vegetation) or '0') + '}',
          f'#define DM_GAME_NMESH_VEGETATION_CUT {len(vegetation)}',
@@ -1002,7 +1036,13 @@ def write_if_changed(out, text):   # written only when it changes: make runs thi
     out = Path(out); out.parent.mkdir(parents=True, exist_ok=True)
     data = text.encode('utf-8')
     if not (out.exists() and out.read_bytes() == data):
-        tmp = out.with_name(out.name + '.tmp'); tmp.write_bytes(data); tmp.replace(out)
+        # Host and graphics tests can generate the same header concurrently.
+        # Each writer owns its staging file until the atomic rename.
+        import tempfile
+        with tempfile.TemporaryDirectory(dir=out.parent) as stage:
+            tmp = Path(stage) / out.name
+            tmp.write_bytes(data)
+            tmp.replace(out)
 
 
 if __name__ == '__main__':

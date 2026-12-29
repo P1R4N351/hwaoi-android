@@ -13,6 +13,8 @@
 #include "../hle_fpslock.c"
 static int movie_hz;
 int dm_movie_hz(void) { return movie_hz; }
+static int game_itv = 1;
+int dm_nvn_game_interval(void) { return game_itv; }
 #include <assert.h>
 #include <math.h>
 #include <sys/mman.h>
@@ -381,6 +383,19 @@ static void sead_rate_check(void) {
     atomic_store(&g_fps_limit, 30); assert(!sead_pin_wanted(0) && sead_pin_wanted(1));   // a 30 fps host, decoupling off: the game's own 60 / interval at its longer interval
     atomic_store(&g_fps_limit, 0); atomic_store(&g_target, 30); assert(!sead_pin_wanted(0) && !sead_pin_wanted(1));   // a cap: the cap's interval is the step
     atomic_store(&g_target, 0);
+    // The limiter follows the interval the game asks for (Tears of the Kingdom - Switch 2 Edition's movies went at twice their speed): during a movie, and with decoupling off
+    int p0 = g_gate_present; g_gate_present = 1; nxhost_fps_decouple_set(1);
+    for (int l = 0; l <= 60; l += 20) assert(interval_limit(l) == l);   // interval 1: the player's limit
+    movie_hz = 30; assert(interval_limit(60) == 60 && interval_limit(0) == 0);
+    game_itv = 2; assert(interval_limit(60) == 30 && interval_limit(0) == 30 && interval_limit(20) == 30);
+    movie_hz = 0; assert(interval_limit(60) == 60 && interval_limit(0) == 0 && interval_limit(20) == 20);   // the movie's end: the measured rate is the step again
+    nxhost_fps_decouple_set(0); assert(interval_limit(60) == 30 && interval_limit(0) == 30 && interval_limit(20) == 20);
+    game_itv = 1; assert(interval_limit(60) == 60);
+    nxhost_fps_decouple_set(1); game_itv = 2; movie_hz = 30;
+    atomic_store(&g_target, 30); assert(interval_limit(60) == 60); atomic_store(&g_target, 0);   // a cap presents at its own interval
+    g_gate_present = 0; assert(interval_limit(60) == 60); g_gate_present = 1;   // another game
+    setenv("DM_PRESENT_INTERVAL", "game", 1); g_sead_display = -1; assert(interval_limit(60) == 60);   // the game's interval paces the presents already
+    movie_hz = 0; game_itv = 1; g_gate_present = p0; atomic_store(&g_target, 0);
     setenv("DM_PRESENT_INTERVAL", "game", 1); g_sead_display = -1; assert(!sead_pin_wanted(0) && !sead_pin_wanted(1));   // the game's interval paces the presents: free
     g_sead_display = -1; atomic_store(&g_target, t0); atomic_store(&g_fps_limit, l0);
 }
@@ -478,25 +493,34 @@ static void steps_check(int which) {
         assert(*mode == STEPS_HOLD && dm_fps_steps_fast() && nxhost_fps_limit_get() == limits[i]);
     }
     assert(dm_fps_limit_step() == 0);
-    movie_hz = 60; dm_fps_lock_tick(); assert(dm_fps_limit_step() == 60 && !dm_fps_steps_fast() && *mode == 1);
+    movie_hz = 60; dm_fps_lock_tick(); assert(dm_fps_limit_step() == 60 && dm_fps_steps_fast() && *mode == STEPS_HOLD);
     movie_hz = 0; dm_fps_lock_tick(); assert(dm_fps_limit_step() == 0 && dm_fps_steps_fast());
     nxhost_fps_limit_set(0);
     dm_fps_target_set(30, "test"); dm_fps_lock_tick(); assert(*mode == 2 && !dm_fps_steps_fast());
     dm_fps_target_set(60, "test"); dm_fps_lock_tick(); assert(*mode == STEPS_HOLD && dm_fps_steps_fast());
     *mode = 2; dm_fps_lock_tick(); assert(*mode == 2 && !dm_fps_steps_fast());
     *mode = 0; dm_fps_lock_tick(); assert(*mode == STEPS_HOLD && dm_fps_steps_fast());
-    movie_hz = 60; dm_fps_lock_tick(); assert(*mode == 1 && !dm_fps_steps_fast());
+    movie_hz = 60; dm_fps_lock_tick(); assert(*mode == STEPS_HOLD && dm_fps_steps_fast());
     movie_hz = 0; dm_fps_lock_tick(); assert(*mode == STEPS_HOLD && dm_fps_steps_fast());
     nxhost_fps_hold60_set(0); dm_fps_lock_tick(); assert(*mode == 0 && !dm_fps_steps_fast());
     // A movie consumes a picture per present. The cap comes back immediately
     // after stop, including a change made during playback.
     dm_fps_target_set(30, "test"); dm_fps_lock_tick(); assert(*mode == 2);
-    movie_hz = 60; dm_fps_lock_tick(); assert(*mode == 1);
-    dm_fps_target_set(20, "test"); dm_fps_lock_tick(); assert(*mode == 1);
-    movie_hz = 30; dm_fps_lock_tick(); assert(*mode == 2);
+    movie_hz = 60; dm_fps_lock_tick(); assert(*mode == STEPS_HOLD && *count == 1 && dm_fps_steps_fast());
+    // Below 60 fps the updates keep up with time: two presents 1/30 s apart owe two each.
+    for (int i = 0, total = 0; i < 30; i++) {
+        g_st[0].last_ns -= 33333333;
+        dm_fps_lock_tick(); assert(*mode == STEPS_HOLD && (*count == 1 || *count == 2) && dm_fps_steps_fast());
+        total += *count;
+        if (i == 29) assert(total >= 59);
+    }
+    *mode = 1; dm_fps_lock_tick(); assert(*mode == 1 && !dm_fps_steps_fast());   // a scene that asks for one update a frame gets that
+    *mode = 0; dm_fps_lock_tick(); assert(*mode == STEPS_HOLD && dm_fps_steps_fast());
+    dm_fps_target_set(20, "test"); dm_fps_lock_tick(); assert(*mode == STEPS_HOLD && *count <= 2 && dm_fps_steps_fast());
+    movie_hz = 30; dm_fps_lock_tick(); assert(*mode == 2 && !dm_fps_steps_fast());
     movie_hz = 0; dm_fps_lock_tick(); assert(*mode == STEPS_HOLD && *count == 3);
     dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(*mode == 0);
-    nxhost_fps_limit_set(30); movie_hz = 59; dm_fps_lock_tick(); assert(*mode == 1);
+    nxhost_fps_limit_set(30); movie_hz = 59; dm_fps_lock_tick(); assert(*mode == STEPS_HOLD && dm_fps_steps_fast());
     movie_hz = 0; dm_fps_lock_tick(); assert(*mode == 2);
     nxhost_fps_limit_set(0); dm_fps_lock_tick(); assert(*mode == 0);
     *mode = 2; movie_hz = 60; dm_fps_target_set(30, "test"); dm_fps_lock_tick(); assert(*mode == 2);
@@ -673,10 +697,38 @@ static void sead_ctl_check(int which) {
     nxhost_fps_hold60_set(0); dm_fps_lock_tick(); assert(ctl[0] == 1 && ctl[1] == 2);   // back to the game's own
 }
 
+// The frame limiter's schedule (fps_limit_next) on a simulated clock, so on any platform: presents with work ns between a wait's end and the next present
+typedef struct { uint64_t now, next; } limiter_sim;
+static double limiter_run(limiter_sim *s, int limit, uint64_t work, int n) {   // the rate over n presents; no wait is longer than a period
+    uint64_t period = 1000000000ull / (uint64_t)limit, start = s->now;
+    for (int i = 0; i < n; i++) {
+        uint64_t until; s->next = fps_limit_next(s->next, s->now, period, &until);
+        assert(until >= s->now && until - s->now <= period && s->next > until && s->next - until <= period);
+        s->now = until + work;
+    }
+    return n * 1e9 / (double)(s->now - start);
+}
+static void limiter_check(void) {
+    const uint64_t ms = 1000000, p60 = 1000000000ull / 60; uint64_t until;
+    static const int raises[][2] = {{30, 60}, {30, 45}, {45, 60}, {15, 60}, {15, 20}};
+    for (int i = 0; i < 5; i++) {   // the limit raised while the game runs, frames shorter than the new period: held from the second present on, and again at the old limit
+        limiter_sim s = {ms, 0}; int from = raises[i][0], to = raises[i][1];
+        limiter_run(&s, from, 5 * ms, 5); assert(fabs(limiter_run(&s, from, 5 * ms, 60) - from) < 0.01);
+        limiter_run(&s, to, 5 * ms, 2); assert(fabs(limiter_run(&s, to, 5 * ms, 600) - to) < 0.01);
+        limiter_run(&s, from, 5 * ms, 2); assert(fabs(limiter_run(&s, from, 5 * ms, 60) - from) < 0.01);
+    }
+    limiter_sim slow = {ms, 0}; limiter_run(&slow, 60, 25 * ms, 5); assert(fabs(limiter_run(&slow, 60, 25 * ms, 60) - 40) < 0.01);   // frames longer than the period: no wait
+    assert(fps_limit_next(0, 100 * ms, p60, &until) == 100 * ms + p60 && until == 100 * ms);   // the first present
+    assert(fps_limit_next(100 * ms + p60, 100 * ms, p60, &until) == 100 * ms + 2 * p60 && until == 100 * ms + p60);   // a whole period ahead: still waited for
+    assert(fps_limit_next(95 * ms, 100 * ms, p60, &until) == 95 * ms + p60 && until == 100 * ms);   // a little late: the phase stays
+    assert(fps_limit_next(90 * ms, 100 * ms, p60, &until) == 100 * ms + p60 && until == 100 * ms);   // more than half a period late: a new start
+}
+
 int main(void) {
     // The synthetic controllers use game pacing unless a case explicitly selects display pacing.
     // Inheriting display pacing can cache the frame limit before the vmode cases set it.
     setenv("DM_PRESENT_INTERVAL", "game", 1);
+    limiter_check();
     for (int i = 0; i < 3; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { half_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     for (int i = 0; i < 3; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { steps_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     for (int i = 0; i < 5; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { sead_ctl_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
@@ -691,5 +743,5 @@ int main(void) {
         if (!p) { check(i); _exit(0); }
         int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     }
-    puts("Frame limits: integer/float FPS, milliseconds, vsync copies, floors behind pointers and under the controller's maximum, caps set while running, build gates and overrides, sead's controller at the measured rate (on and off live), the engine's draw-every-other-step flag in an NRO, framework step counts, a frame interval and mode pair (the frame limit folded in, the game's own pair from its setters' gate), Unreal's fixed frame rate, Unity's frame rate, Monolith's interval and FromSoftware's CSFlipper frame times found in any build passed");
+    puts("Frame limits: integer/float FPS, milliseconds, vsync copies, floors behind pointers and under the controller's maximum, caps set while running, build gates and overrides, sead's controller at the measured rate (on and off live), the engine's draw-every-other-step flag in an NRO, framework step counts, a frame interval and mode pair (the frame limit folded in, the game's own pair from its setters' gate), Unreal's fixed frame rate, Unity's frame rate, Monolith's interval and FromSoftware's CSFlipper frame times found in any build, and the frame limiter's schedule when the limit changes passed");
 }

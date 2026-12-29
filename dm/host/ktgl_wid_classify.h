@@ -646,6 +646,25 @@ static inline int ktgl_aoi_currency(const uint8_t *leaf, const KtglAddrBounds *b
     return total && icon;
 }
 
+/* Context actions reuse the corner guide's button glyphs. Only a plate
+ * in the same group identifies the floating action prompt. */
+static inline int ktgl_aoi_action_prompt(const uint8_t *leaf, const KtglAddrBounds *b) {
+    char name[96];
+    if (!ktgl_snap_name(leaf, b, name, sizeof name)
+            || (strncmp(name, "PIC_icon_button_", 16u) && strcmp(name, "TEXT28_action"))) return 0;
+    const void *parent = ktgl_snap_ptr(leaf, KTGL_PANE_OFF_PARENT);
+    uint8_t group[KTGL_PANE_MIN_SIZE];
+    if (!ktgl_snap_pane(parent, b, group) || !ktgl_snap_name(group, b, name, sizeof name)
+            || strcmp(name, "NULL_all")) return 0;
+    const void *kids[KTGL_MAX_CHILDREN];
+    unsigned n = ktgl_snap_children(group, b, kids);
+    for (unsigned i = 0; i < n; ++i) {
+        if (ktgl_pane_name(kids[i], b, name, sizeof name)
+                && !strcmp(name, "PIC_btl_plt_guide_btn_action")) return 1;
+    }
+    return 0;
+}
+
 /* The new-mission banner: any pane under a NULL_top that holds TEXT28_newmission. The banner reuses the
  * destination icon and generic backing names, so the container's own child identifies it, not the leaf name. */
 static inline int ktgl_aoi_new_mission(const uint8_t *leaf, const KtglAddrBounds *b) {
@@ -759,6 +778,7 @@ static inline uint8_t ktgl_classify_pane_snap(
         return KTGL_WID_MENU;
     }
 #ifdef KTGL_AOI_CALLOUT
+    if (ktgl_aoi_action_prompt(snap0, b)) return KTGL_WID_WORLD_MARKER;
     if (balloon) return KTGL_WID_BALLOON;
     if (top_pri == KTGL_WID_WORLD_MARKER && ktgl_aoi_objective_health(snap0, b)) return KTGL_WID_ESCORT_HP;
     /* The in-world target and the objective card reuse the destination icon. */
