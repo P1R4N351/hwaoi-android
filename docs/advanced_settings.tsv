@@ -136,6 +136,7 @@ DM_LANG	advanced	Game	Game language		toggle			game		Game settings > Game languag
 DM_LAUNCHER	internal	Game			text			both						Mac or iOS only	
 DM_LINK_VTICK	internal	Game			text			both						Mac or iOS only	
 DM_LOADHASH	developer	Diagnostics			text			both							
+DM_LOG_QUIET	developer	Diagnostics			text			both							
 DM_LONGFRAME	developer	Diagnostics			text			both							
 DM_LONGFRAME_THREADS	developer	Diagnostics			text			both							
 DM_LSFG	developer	Performance			text			both							

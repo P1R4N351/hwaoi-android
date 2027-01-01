@@ -2370,17 +2370,15 @@ static void upload_(vka_img *im, const tex_t *t, VkCommandBuffer cb, uint64_t *n
 // all of them, in the same order as before. Only uploads of at least DM_VK_UPLOAD_MT_MIN bytes (default 256 KB): the first uploads of a level's textures came in loading
 // frames, 1-93 textures a frame, all deswizzled on the replay thread one after another
 typedef struct { const nvn_texdesc *d; const uint8_t *src; uint8_t *dst; size_t pitch; uint32_t lv, ly, y0, y1; _Atomic int *bad; } up_part;   // bad: its piece's flag
-// A part is claimed by compare-and-swap on next while next < n: a helper that wakes late, or comes back from the last batch, can only claim a part of the batch being set up
-// once it is complete (p, then next = 0, then n; n = 0 between batches)
-static struct { pthread_mutex_t mu; pthread_cond_t cv, done_cv; _Atomic(up_part *) p; _Atomic uint32_t n, next, done, waiting; _Atomic int fail; uint64_t gen; int nth; } UP = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, PTHREAD_COND_INITIALIZER};
+// A part is claimed by compare-and-swap on the batch's claim word (vka_up_claim): a helper that wakes late, or comes back from the last batch, can only claim a part of the
+// batch being set up once it is complete (done and p, then the word), and only within that batch's own count
+static struct { pthread_mutex_t mu; pthread_cond_t cv, done_cv; _Atomic(up_part *) p; _Atomic uint64_t word; _Atomic uint32_t done, waiting; _Atomic int fail; uint64_t gen; int nth; } UP = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, PTHREAD_COND_INITIALIZER};
 static pthread_mutex_t g_up_one = PTHREAD_MUTEX_INITIALIZER;   // one parallel upload at a time (another thread's upload runs on its own thread)
 static void up_run(void) {   // take parts until none is left
-    uint32_t n = atomic_load(&UP.n);
     int fast = vka_fmt_fast_on();
     for (;;) {
-        uint32_t i = fast ? vka_up_claim_fast(&UP.next, n) : atomic_load(&UP.next);
-        if (!fast) { n = atomic_load(&UP.n); if (i >= n) return; if (!atomic_compare_exchange_weak(&UP.next, &i, i + 1)) continue; }
-        else if (i >= n) return;
+        uint32_t n = 0, i = vka_up_claim(&UP.word, &n);
+        if (i == UINT32_MAX) return;
         up_part *q = &atomic_load(&UP.p)[i];
         if (nvn_deswizzle_rows(q->d, q->lv, q->ly, q->src, q->dst, q->pitch, q->y0, q->y1)) { atomic_store(&UP.fail, 1); atomic_store(q->bad, 1); }
         if (fast) vka_up_finish_part_fast(&UP.done, n, &UP.waiting, &UP.mu, &UP.done_cv);
@@ -2398,24 +2396,23 @@ static void *up_main(void *a) {
 }
 // 1 = done in parallel (fail: a piece could not be deswizzled); 0 = not here (the caller does it piece by piece)
 static int up_parallel(up_part *p, uint32_t n, int *fail) {
-    int want = VKA_ENV("DM_VK_UPLOAD_MT", 3); if (want <= 0 || n < 2) return 0;
+    int want = VKA_ENV("DM_VK_UPLOAD_MT", 3); if (want <= 0 || n < 2 || n > VKA_UP_PARTS_MAX) return 0;
     if (want > 6) want = 6;
     if (pthread_mutex_trylock(&g_up_one)) return 0;
     while (UP.nth < want) { pthread_t th; if (pthread_create(&th, NULL, up_main, NULL)) break; pthread_detach(th); UP.nth++; }
     if (!UP.nth) { pthread_mutex_unlock(&g_up_one); return 0; }
     pthread_mutex_lock(&UP.mu);
-    atomic_store(&UP.fail, 0); atomic_store(&UP.done, 0); atomic_store(&UP.p, p); atomic_store(&UP.next, 0); atomic_store(&UP.n, n); UP.gen++;
+    atomic_store(&UP.fail, 0); atomic_store(&UP.done, 0); atomic_store(&UP.p, p); UP.gen++; atomic_store(&UP.word, vka_up_word(UP.gen, n));
     int fast = vka_fmt_fast_on();
     if (fast && UP.nth == 1) pthread_cond_signal(&UP.cv); else pthread_cond_broadcast(&UP.cv);
     pthread_mutex_unlock(&UP.mu);
     up_run();   // this thread takes parts too
-    if (fast && atomic_load_explicit(&UP.done, memory_order_acquire) >= n) { atomic_store_explicit(&UP.n, 0, memory_order_release); }
-    else {
+    if (!fast || atomic_load_explicit(&UP.done, memory_order_acquire) < n) {
         pthread_mutex_lock(&UP.mu);
         atomic_store_explicit(&UP.waiting, 1u, memory_order_seq_cst);
         while (atomic_load(&UP.done) < n) pthread_cond_wait(&UP.done_cv, &UP.mu);
         atomic_store_explicit(&UP.waiting, 0u, memory_order_seq_cst);
-        atomic_store(&UP.n, 0); pthread_mutex_unlock(&UP.mu);
+        pthread_mutex_unlock(&UP.mu);
     }
     *fail = atomic_load(&UP.fail);
     pthread_mutex_unlock(&g_up_one);

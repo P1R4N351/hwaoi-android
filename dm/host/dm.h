@@ -28,7 +28,10 @@ static inline int dm_host_thread_join(pthread_t thread, void **result) {
 }
 
 // The message and its newline under one stream lock: written apart, another thread's line could land between them and two messages share a log line
-#define LOG(...) do { flockfile(stderr); fprintf(stderr, "[dm] " __VA_ARGS__); fputc('\n', stderr); funlockfile(stderr); } while (0)
+// DM_LOG_QUIET=1 (a production build's default): a call site of a routine statistics line prints once and then does nothing (log_quiet.h)
+#include "log_quiet.h"
+#define LOG(...) do { static signed char log_site_; if (dm_log_keep(&log_site_, DM_LOG_FMT_(__VA_ARGS__, 0))) { \
+    flockfile(stderr); fprintf(stderr, "[dm] " __VA_ARGS__); fputc('\n', stderr); funlockfile(stderr); } } while (0)
 #define die(...) do { LOG("FATAL " __VA_ARGS__); abort(); } while (0)
 #include "plat/plat.h"   // the services whose system interface differs between Apple and Android (time, thread slots, thread suspension, memory copies, ...)
 

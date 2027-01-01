@@ -281,10 +281,18 @@ static inline uint32_t vka_feats_fast_get(
     return ff;
 }
 
-static inline uint32_t vka_up_claim_fast(_Atomic uint32_t *next, uint32_t n) {
-    if (atomic_load_explicit(next, memory_order_relaxed) >= n) return UINT32_MAX;
-    uint32_t i = atomic_fetch_add_explicit(next, 1u, memory_order_relaxed);
-    return i < n ? i : UINT32_MAX;
+// A batch's claim word: its number (16 bits), its parts (24) and the next part to take (24), in one atomic. A claim is a compare-and-swap of the whole word, so a helper that
+// wakes late cannot take a part with the count of an earlier batch. With the count read apart from the next index it could: a helper that still had 91 parts of the last batch
+// took a part past the end of the next, shorter one and wrote through what lay there (SIGSEGV in up_run, Age of Imprisonment, 2027-01-01)
+#define VKA_UP_PARTS_MAX 0xffffffu
+static inline uint64_t vka_up_word(uint64_t batch, uint32_t n) { return (batch & 0xffffu) << 48 | (uint64_t)(n & VKA_UP_PARTS_MAX) << 24; }
+static inline uint32_t vka_up_claim(_Atomic uint64_t *word, uint32_t *n) {   // the part taken and its batch's count; UINT32_MAX = none left
+    uint64_t v = atomic_load_explicit(word, memory_order_acquire);
+    for (;;) {
+        uint32_t i = (uint32_t)v & VKA_UP_PARTS_MAX, c = (uint32_t)(v >> 24) & VKA_UP_PARTS_MAX;
+        if (i >= c) return UINT32_MAX;
+        if (atomic_compare_exchange_weak_explicit(word, &v, v + 1u, memory_order_acq_rel, memory_order_acquire)) { *n = c; return i; }
+    }
 }
 
 static inline int vka_up_finish_part_fast(

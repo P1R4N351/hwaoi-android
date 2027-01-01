@@ -25,6 +25,9 @@ if (nxApplicationId && !(nxApplicationId ==~ /[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a
 // with the release key named by the environment (NX_SIGN_STORE, NX_SIGN_ALIAS, NX_SIGN_PASS; the key never lives in this repository). -PnxVersion sets its version
 def nxLive = providers.gradleProperty('nxLive').getOrElse('false') == 'true'
 if (nxLive && (nxPlay || nxApp)) throw new GradleException('nxLive builds the release app: give neither nxPlay nor nxApp')
+// -PnxQuiet=true builds a production app of the same identity: not debuggable, the host's routine statistics lines off (DM_LOG_QUIET=1, dm/host/log_quiet.h) with the samplers
+// that only feed them. A line of env.txt still turns them on for one run
+def nxQuiet = providers.gradleProperty('nxQuiet').getOrElse('false') == 'true'
 def nxVersion = providers.gradleProperty('nxVersion').getOrElse('0.1-bringup')
 def nxVersionCode = providers.gradleProperty('nxVersionCode').getOrElse('1') as int
 def signStore = System.getenv('NX_SIGN_STORE'), signAlias = System.getenv('NX_SIGN_ALIAS'), signPass = System.getenv('NX_SIGN_PASS')
@@ -143,6 +146,7 @@ android {
         buildConfigField 'boolean', 'NX_PLAY', "${nxPlay || nxLive}"
         // The public release (dev.bananative.android) alone checks GitHub for a newer release at start (Updater; a test app only through its update.txt)
         buildConfigField 'boolean', 'NX_LIVE', "$nxLive"
+        buildConfigField 'boolean', 'NX_QUIET', "$nxQuiet"
         buildConfigField 'String', 'NX_LABEL', "\"${nxLabel ?: ''}\""
         buildConfigField 'String', 'NX_UPDATE_REPO', "\"${nxUpdateRepo}\""
         buildConfigField 'String', 'NX_OFFICIAL_SIGNER', "\"${nxOfficialSigner}\""
@@ -191,7 +195,7 @@ android {
         debug { jniDebuggable true }
         release {
             minifyEnabled false
-            debuggable !nxLive       // bring-up builds: run-as and the app's files stay reachable over adb; the release is not debuggable
+            debuggable !(nxLive || nxQuiet)       // bring-up builds: run-as and the app's files stay reachable over adb; the release is not debuggable
             signingConfig nxLive ? signingConfigs.live : signingConfigs.debug
         }
     }

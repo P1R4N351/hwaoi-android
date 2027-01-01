@@ -156,15 +156,17 @@ static void test_feats_cache(void) {
 typedef struct {
     pthread_mutex_t mu;
     pthread_cond_t done_cv;
-    _Atomic uint32_t next, done, waiting, sum;
+    _Atomic uint64_t word;
+    _Atomic uint32_t done, waiting, sum;
     uint32_t n;
 } w47_up_state_t;
 
 static void *w47_up_worker(void *arg) {
     w47_up_state_t *s = (w47_up_state_t *)arg;
     for (;;) {
-        uint32_t i = vka_up_claim_fast(&s->next, s->n);
-        if (i >= s->n) break;
+        uint32_t n = 0, i = vka_up_claim(&s->word, &n);
+        if (i == UINT32_MAX) break;
+        if (n != s->n || i >= n) { atomic_fetch_add(&s->sum, 100000u); break; }
         atomic_fetch_add_explicit(&s->sum, i + 1u, memory_order_relaxed);
         vka_up_finish_part_fast(&s->done, s->n, &s->waiting, &s->mu, &s->done_cv);
     }
@@ -175,8 +177,8 @@ static void *w47_det_worker(void *arg) {
     w47_up_state_t *s = (w47_up_state_t *)arg;
     for (uint32_t sp = 0u; sp < 5000000u && !atomic_load_explicit(&s->waiting, memory_order_acquire); sp++) {
     }
-    uint32_t i = vka_up_claim_fast(&s->next, s->n);
-    if (i < s->n) {
+    uint32_t n = 0, i = vka_up_claim(&s->word, &n);
+    if (i != UINT32_MAX) {
         atomic_fetch_add_explicit(&s->sum, i + 1u, memory_order_relaxed);
         vka_up_finish_part_fast(&s->done, s->n, &s->waiting, &s->mu, &s->done_cv);
     }
@@ -186,7 +188,7 @@ static void *w47_det_worker(void *arg) {
 static void test_upload_waiter_wake_det(void) {
     w47_up_state_t s = {
         .mu = PTHREAD_MUTEX_INITIALIZER, .done_cv = PTHREAD_COND_INITIALIZER,
-        .next = 0, .done = 0, .waiting = 0, .sum = 0, .n = 1u
+        .word = vka_up_word(1, 1u), .done = 0, .waiting = 0, .sum = 0, .n = 1u
     };
     pthread_t th;
     pthread_create(&th, NULL, w47_det_worker, &s);
@@ -211,7 +213,7 @@ static void test_upload_waiter_wake_det(void) {
 static void test_upload_claim_and_wake(void) {
     w47_up_state_t s = {
         .mu = PTHREAD_MUTEX_INITIALIZER, .done_cv = PTHREAD_COND_INITIALIZER,
-        .next = 0, .done = 0, .waiting = 0, .sum = 0, .n = 32u
+        .word = vka_up_word(1, 32u), .done = 0, .waiting = 0, .sum = 0, .n = 32u
     };
     pthread_t th[3];
     for (int t = 0; t < 3; t++) pthread_create(&th[t], NULL, w47_up_worker, &s);
@@ -233,6 +235,47 @@ static void test_upload_claim_and_wake(void) {
     EXPECT_EQ_U64("done count", s.n, atomic_load(&s.done));
     EXPECT_EQ_U64("sum 1..32", 528u, atomic_load(&s.sum));
     test_upload_waiter_wake_det();
+}
+
+// Batches of changing size, set up as up_parallel does while helpers of the last one are still asking: no claim may reach past the batch it is made in, and every part is
+// taken once. Each batch has its own part array, with guard entries past its count
+enum { UPB_MAX = 96, UPB_ROUNDS = 60000, UPB_HELPERS = 3 };
+static struct { _Atomic uint64_t word; _Atomic uint32_t done, past, stop; _Atomic(_Atomic uint32_t *) p; } B;
+static void upb_take(void) {
+    uint32_t n = 0, i;
+    while ((i = vka_up_claim(&B.word, &n)) != UINT32_MAX) {
+        if (atomic_fetch_add(&atomic_load(&B.p)[i], 1u) >= 1000u) atomic_fetch_add(&B.past, 1u);   // a guard entry
+        atomic_fetch_add(&B.done, 1u);
+    }
+}
+static void *upb_helper(void *a) { (void)a; while (!atomic_load(&B.stop)) upb_take(); return NULL; }
+static void test_upload_batches(void) {
+    static _Atomic uint32_t parts[2][UPB_MAX * 2];
+    pthread_t th[UPB_HELPERS]; uint32_t wrong = 0;
+    for (int t = 0; t < UPB_HELPERS; t++) pthread_create(&th[t], NULL, upb_helper, NULL);
+    for (uint32_t b = 1; b <= UPB_ROUNDS; b++) {
+        uint32_t n = b & 1u ? 91u : 2u + b % 7u;
+        _Atomic uint32_t *q = parts[b & 1u];
+        for (uint32_t i = 0; i < UPB_MAX * 2; i++) atomic_store_explicit(&q[i], i < n ? 0u : 1000u, memory_order_relaxed);
+        atomic_store(&B.done, 0u); atomic_store(&B.p, q); atomic_store(&B.word, vka_up_word(b, n));
+        upb_take();
+        uint64_t t0 = w47_now_ns(); int lost = 0;
+        while (atomic_load(&B.done) < n && !lost) lost = w47_now_ns() - t0 > UINT64_C(2000000000);
+        if (lost) { EXPECT_EQ_U64("parts done in a batch", n, atomic_load(&B.done)); break; }   // a part was claimed in the wrong batch and never done in this one
+        for (uint32_t i = 0; i < UPB_MAX * 2; i++) wrong += atomic_load_explicit(&q[i], memory_order_relaxed) != (i < n ? 1u : 1000u);
+    }
+    atomic_store(&B.stop, 1u);
+    for (int t = 0; t < UPB_HELPERS; t++) pthread_join(th[t], NULL);
+    EXPECT_EQ_U64("claims past their batch", 0u, atomic_load(&B.past));
+    EXPECT_EQ_U64("parts not taken exactly once", 0u, wrong);
+    // The crash itself, one step at a time: a helper that looked at a batch of 91 parts asks again when a batch of 5 is used up
+    _Atomic uint64_t w = vka_up_word(7, 91u); uint32_t n = 0;
+    EXPECT_EQ_U64("first part of 91", 0u, vka_up_claim(&w, &n)); EXPECT_EQ_U64("count 91", 91u, n);
+    atomic_store(&w, vka_up_word(8, 5u));
+    for (uint32_t i = 0; i < 5u; i++) { EXPECT_EQ_U64("part of 5", i, vka_up_claim(&w, &n)); EXPECT_EQ_U64("count 5", 5u, n); }
+    EXPECT_EQ_U64("no part past 5", UINT32_MAX, vka_up_claim(&w, &n));
+    atomic_store(&w, vka_up_word(0x1ffffu, VKA_UP_PARTS_MAX));
+    EXPECT_EQ_U64("the batch number wraps clear of the count", 0u, vka_up_claim(&w, &n)); EXPECT_EQ_U64("largest count", VKA_UP_PARTS_MAX, n);
 }
 
 static uint32_t slow_feats(uint32_t fmt) {
@@ -290,6 +333,7 @@ int main(void) {
     test_lut_and_twins();
     test_feats_cache();
     test_upload_claim_and_wake();
+    test_upload_batches();
     vka_fmt_fast_set_for_test(0);
     test_lut_and_twins();
     vka_fmt_fast_set_for_test(1);

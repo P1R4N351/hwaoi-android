@@ -517,6 +517,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private String settingsEnv(String id, List<String> env) {
         // Game resolution: the game's own setting, else the main screen's: the window size the host gives the game (window_fn), or the graphics scale and operation
         // mode that give that size (graphics_scale rows), as its profile says (Profile.resolutionEnv); nothing for a game with neither
+        if (BuildConfig.NX_QUIET) { env.add("DM_LOG_QUIET=1"); env.add("DM_VK_STATS=0"); env.add("DM_LONGFRAME_THREADS=0"); env.add("DM_MEM_RSSLOG=0"); }   // a production build: no routine statistics in the log, and not the samplers behind them
         Profile prof = Profile.of(id);
         if (prof != null) env.addAll(prof.resolutionEnv(Prefs.gameWindow(this, id)));   // Game resolution's window (Prefs.gameWindow)
         // Resolution, Upscaling quality and Graphics quality (a render_cfg row: Profile.renderCfg), kept as the setting this run starts with: the loader sizes the render target
@@ -1130,7 +1131,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             String text = new String(b, StandardCharsets.UTF_8);
             if (text.contains("[nvn] frame ") || text.contains("[longframe]") || text.contains("window frame rate")) drawing = true;   // the host logs these once frames are presented
             if (text.contains("CRASH sig=") || text.contains("FATAL")) failed = true;
-            overlay.setVisibility(!clean && (!drawing || failed || TouchControls.showLog(this)) ? View.VISIBLE : View.GONE);
+            overlay.setVisibility(!clean && (!drawing && !BuildConfig.NX_QUIET || failed || TouchControls.showLog(this)) ? View.VISIBLE : View.GONE);
             String[] lines = text.split("\n");
             StringBuilder s = new StringBuilder();
             for (int i = Math.max(from > 0 ? 1 : 0, lines.length - 8); i < lines.length; i++) s.append(lines[i]).append('\n');
