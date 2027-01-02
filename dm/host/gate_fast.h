@@ -75,6 +75,7 @@ static inline int gate_fast_om_get(const gate_fast_om_cache *c, const void *k, v
         uintptr_t sk = atomic_load_explicit(&s->k, memory_order_relaxed);
         uintptr_t sv = atomic_load_explicit(&s->v, memory_order_relaxed);
         uint64_t sg = atomic_load_explicit(&s->gen, memory_order_relaxed);
+        atomic_thread_fence(memory_order_acquire);
         uint64_t s2 = atomic_load_explicit(&s->seq, memory_order_acquire);
         if (s1 != s2) continue;
         uint64_t g1 = atomic_load_explicit(&c->gen, memory_order_acquire);
@@ -92,6 +93,7 @@ static inline void gate_fast_om_put(gate_fast_om_cache *c, const void *k, const 
     gate_fast_om_slot *s = &c->s[gate_fast_ptr_hash((uintptr_t)k) & (GATE_FAST_OM_WAYS - 1u)];
     uint64_t q = atomic_load_explicit(&s->seq, memory_order_relaxed);
     atomic_store_explicit(&s->seq, (q + 1u) | 1ull, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     atomic_store_explicit(&s->k, (uintptr_t)k, memory_order_relaxed);
     atomic_store_explicit(&s->v, (uintptr_t)v, memory_order_relaxed);
     atomic_store_explicit(&s->gen, gen, memory_order_relaxed);
@@ -104,6 +106,7 @@ static inline uint64_t gate_fast_om_invalidate(gate_fast_om_cache *c, const void
     if (atomic_load_explicit(&s->k, memory_order_relaxed) == (uintptr_t)k) {
         uint64_t q = atomic_load_explicit(&s->seq, memory_order_relaxed);
         atomic_store_explicit(&s->seq, (q + 1u) | 1ull, memory_order_release);
+        atomic_thread_fence(memory_order_release);
         atomic_store_explicit(&s->k, (uintptr_t)0, memory_order_relaxed);
         atomic_store_explicit(&s->v, (uintptr_t)0, memory_order_relaxed);
         atomic_store_explicit(&s->seq, (q + 2u) & ~1ull, memory_order_release);
@@ -179,6 +182,7 @@ static inline int gate_fast_mod_try(const gate_fast_mod_idx *idx, const void *p,
         uintptr_t se = atomic_load_explicit(&s->end, memory_order_relaxed);
         uintptr_t spb = atomic_load_explicit(&s->pbase, memory_order_relaxed);
         uintptr_t spe = atomic_load_explicit(&s->pend, memory_order_relaxed);
+        atomic_thread_fence(memory_order_acquire);
         uint64_t s2 = atomic_load_explicit(&s->seq, memory_order_acquire);
         if (s1 == s2 && sc == ch && gate_fast_mod_has(a, sb, se, spb, spe)) {
             *out = f == 5 ? NULL : sm;
@@ -196,6 +200,7 @@ static inline void gate_fast_mod_write(gate_fast_mod_idx *idx, const void *p, vo
     gate_fast_mod_slot *s = &idx->s[(unsigned)(ch * 0x9e3779b97f4a7c15ull >> 58) & (GATE_FAST_MOD_WAYS - 1u)];
     uint64_t q = atomic_load_explicit(&s->seq, memory_order_relaxed);
     atomic_store_explicit(&s->seq, (q + 1u) | 1ull, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     atomic_store_explicit(&s->chunk, ch, memory_order_relaxed);
     atomic_store_explicit(&s->mod, m, memory_order_relaxed);
     atomic_store_explicit(&s->base, b, memory_order_relaxed);

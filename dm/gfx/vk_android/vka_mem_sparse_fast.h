@@ -129,6 +129,7 @@ static inline void vka_mem_lazy_publish(vka_mem_pool_map_t *m, uint32_t n, uint6
                                         uint64_t hi, uint64_t b64k, uint64_t b4m) {
     uint64_t s = atomic_load_explicit(&m->lazy_seq, memory_order_relaxed);
     atomic_store_explicit(&m->lazy_seq, s + 1u, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     atomic_store_explicit(&m->lazy_lo, lo, memory_order_relaxed);
     atomic_store_explicit(&m->lazy_hi, hi, memory_order_relaxed);
     atomic_store_explicit(&m->lazy_b64k, b64k, memory_order_relaxed);
@@ -147,6 +148,7 @@ static inline int vka_mem_lazy_may_overlap(const vka_mem_pool_map_t *m, uint64_t
         uint64_t mhi = atomic_load_explicit(&m->lazy_hi, memory_order_relaxed);
         uint64_t b64 = atomic_load_explicit(&m->lazy_b64k, memory_order_relaxed);
         uint64_t b4m = atomic_load_explicit(&m->lazy_b4m, memory_order_relaxed);
+        atomic_thread_fence(memory_order_acquire);
         if (atomic_load_explicit(&m->lazy_seq, memory_order_acquire) != s0) continue;
         if (!n) return 0;
         if (hi <= mlo || lo >= mhi) return 0;
@@ -178,6 +180,7 @@ static inline void vka_pend_publish_ranges(vka_pend_filter_t *f, const uintptr_t
     }
     uint64_t s = atomic_load_explicit(&f->seq, memory_order_relaxed);
     atomic_store_explicit(&f->seq, s + 1u, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     atomic_store_explicit(&f->lo, mlo, memory_order_relaxed);
     atomic_store_explicit(&f->hi, mhi, memory_order_relaxed);
     atomic_store_explicit(&f->b64k, b64, memory_order_relaxed);
@@ -197,6 +200,7 @@ static inline int vka_pend_may_overlap(const vka_pend_filter_t *f, uint64_t lo, 
         uint64_t mhi = atomic_load_explicit(&f->hi, memory_order_relaxed);
         uint64_t b64 = atomic_load_explicit(&f->b64k, memory_order_relaxed);
         uint64_t b1m = atomic_load_explicit(&f->b1m, memory_order_relaxed);
+        atomic_thread_fence(memory_order_acquire);
         if (atomic_load_explicit(&f->seq, memory_order_acquire) != s0) continue;
         if (!n) return 0;
         if (hi <= mlo || lo >= mhi) return 0;

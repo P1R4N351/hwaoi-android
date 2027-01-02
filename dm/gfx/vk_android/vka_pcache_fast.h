@@ -253,6 +253,7 @@ static inline int vka_lshort_get(const vka_lshort_cache *c, uint64_t h,
         !vka_lshort_sh_eq(s, sh)) return 0;
     uint64_t w[4];
     for (int i = 0; i < 4; i++) w[i] = atomic_load_explicit(&s->val_w[i], memory_order_relaxed);
+    atomic_thread_fence(memory_order_acquire);
     uint32_t s2 = atomic_load_explicit(&s->seq, memory_order_acquire);
     if (s1 != s2) return 0;
     memcpy(out_val, w, val_sz);
@@ -267,6 +268,7 @@ static inline void vka_lshort_put(vka_lshort_cache *c, uint64_t h,
     memcpy(w, val, val_sz);
     uint32_t v = atomic_load_explicit(&s->seq, memory_order_relaxed);
     atomic_store_explicit(&s->seq, v + 1u, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     atomic_store_explicit(&s->compute, compute, memory_order_relaxed);
     atomic_store_explicit(&s->h, h, memory_order_relaxed);
     for (int i = 0; i < 8; i++) atomic_store_explicit(&s->sh[i], sh[i], memory_order_relaxed);

@@ -652,6 +652,7 @@ static _Atomic uint32_t g_dpool_seq;
 static int dpool_add(nvn_dpool_tab *t, const void *pool, int n, const char *kind) {   // → the pool's base (assigned at its first Initialize)
     pthread_mutex_lock(&g_dpool_mu);
     atomic_fetch_add_explicit(&g_dpool_seq, 1u, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     int had = t->n, b = nvn_dpool_add(t, pool, n), cur_n = t->n;
     atomic_fetch_add_explicit(&g_dpool_seq, 1u, memory_order_release);
     pthread_mutex_unlock(&g_dpool_mu);
@@ -673,6 +674,7 @@ static int dpool_base(nvn_dpool_tab *t, const void *pool) {
 static void dpool_release(nvn_dpool_tab *t, const void *pool) {
     pthread_mutex_lock(&g_dpool_mu);
     atomic_fetch_add_explicit(&g_dpool_seq, 1u, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     nvn_dpool_release(t, pool);
     atomic_fetch_add_explicit(&g_dpool_seq, 1u, memory_order_release);
     pthread_mutex_unlock(&g_dpool_mu);
@@ -682,6 +684,7 @@ int nvn_dpool_base(const void *pool, int tex) { return dpool_base(tex ? &g_tpt :
 void nvn_dpool_base_set(const void *pool, int tex_base, int samp_base) {
     pthread_mutex_lock(&g_dpool_mu);
     atomic_fetch_add_explicit(&g_dpool_seq, 1u, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     if (g_tpt.n < NVN_NDPOOL) g_tpt.e[g_tpt.n++] = (nvn_dpool_ent){pool, tex_base, 0};
     if (g_spt.n < NVN_NDPOOL) g_spt.e[g_spt.n++] = (nvn_dpool_ent){pool, samp_base, 0};
     atomic_fetch_add_explicit(&g_dpool_seq, 1u, memory_order_release);

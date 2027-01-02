@@ -155,6 +155,7 @@ typedef struct {
 
 static inline void nvn_fl_sum_wbegin(nvn_fl_summary *s) {
     atomic_fetch_add_explicit(&s->seq, 1u, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     atomic_store_explicit(&s->nfl, 0u, memory_order_relaxed);
     atomic_store_explicit(&s->min_lo, UINTPTR_MAX, memory_order_relaxed);
     atomic_store_explicit(&s->max_hi, 0u, memory_order_relaxed);
@@ -184,6 +185,7 @@ static inline void nvn_fl_sum_wend(nvn_fl_summary *s, size_t n) {
 
 static inline void nvn_fl_sum_note_add(nvn_fl_summary *s, uintptr_t lo, uintptr_t hi, size_t n) {
     atomic_fetch_add_explicit(&s->seq, 1u, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     nvn_fl_sum_wadd(s, lo, hi);
     nvn_fl_sum_wend(s, n);
 }
@@ -203,6 +205,7 @@ static inline int nvn_fl_sum_disjoint(const nvn_fl_summary *s, uintptr_t lo, uin
         if (hi <= ml || lo >= mh) disj = 1;
         else if (!huge && !nvn_reg_bloom_hit_range(s->bloom, lo, hi)) disj = 1;
     }
+    atomic_thread_fence(memory_order_acquire);
     uint32_t s1 = atomic_load_explicit(&s->seq, memory_order_acquire);
     return disj && s0 == s1;
 }
@@ -224,6 +227,7 @@ static inline uint32_t nvn_ft_ser_bit(uint64_t serial) {
 
 static inline void nvn_ft_sum_wbegin(nvn_ft_summary *s) {
     atomic_fetch_add_explicit(&s->seq, 1u, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     atomic_store_explicit(&s->nft, 0u, memory_order_relaxed);
     atomic_store_explicit(&s->min_lo, UINTPTR_MAX, memory_order_relaxed);
     atomic_store_explicit(&s->max_hi, 0u, memory_order_relaxed);
@@ -259,12 +263,14 @@ static inline void nvn_ft_sum_wend(nvn_ft_summary *s, size_t n) {
 
 static inline void nvn_ft_sum_add(nvn_ft_summary *s, uintptr_t lo, uintptr_t hi, uint64_t serial, size_t n) {
     atomic_fetch_add_explicit(&s->seq, 1u, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     nvn_ft_sum_witem(s, lo, hi, serial);
     nvn_ft_sum_wend(s, n);
 }
 
 static inline void nvn_ft_sum_set_count(nvn_ft_summary *s, size_t n) {
     atomic_fetch_add_explicit(&s->seq, 1u, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     nvn_ft_sum_wend(s, n);
 }
 
@@ -272,6 +278,7 @@ static inline int nvn_ft_sum_empty(const nvn_ft_summary *s) {
     uint32_t s0 = atomic_load_explicit(&s->seq, memory_order_acquire);
     if (s0 & 1u) return 0;
     size_t n = atomic_load_explicit(&s->nft, memory_order_relaxed);
+    atomic_thread_fence(memory_order_acquire);
     uint32_t s1 = atomic_load_explicit(&s->seq, memory_order_acquire);
     return !n && s0 == s1;
 }
@@ -282,6 +289,7 @@ static inline int nvn_ft_sum_no_serial(const nvn_ft_summary *s, uint64_t serial)
     size_t n = atomic_load_explicit(&s->nft, memory_order_relaxed);
     uint32_t sb = nvn_ft_ser_bit(serial);
     uint64_t w = atomic_load_explicit(&s->ser_bloom[sb >> 6], memory_order_relaxed);
+    atomic_thread_fence(memory_order_acquire);
     uint32_t s1 = atomic_load_explicit(&s->seq, memory_order_acquire);
     if (s0 != s1) return 0;
     return !n || !(w & (UINT64_C(1) << (sb & 63u)));
@@ -301,6 +309,7 @@ static inline int nvn_ft_sum_disjoint(const nvn_ft_summary *s, uintptr_t lo, uin
         if (hi <= ml || lo >= mh) disj = 1;
         else if (!huge && !nvn_reg_bloom_hit_range(s->addr_bloom, lo, hi)) disj = 1;
     }
+    atomic_thread_fence(memory_order_acquire);
     uint32_t s1 = atomic_load_explicit(&s->seq, memory_order_acquire);
     return disj && s0 == s1;
 }

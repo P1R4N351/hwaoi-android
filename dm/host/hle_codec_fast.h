@@ -17,9 +17,9 @@
 enum { DM_OPUS_CACHE_SETS = 16, DM_OPUS_CACHE_WAYS = 4 };
 
 typedef struct {
-    uintptr_t key;
-    void *val;
-    int ch;
+    _Atomic uintptr_t key;
+    _Atomic(void *) val;
+    _Atomic int ch;
 } dm_opus_slot;
 
 typedef struct {
@@ -47,7 +47,7 @@ static inline void dm_opus_cache_init(dm_opus_cache *c) {
         atomic_init(&c->sets[s].seq, 0);
         c->sets[s].hand = 0;
         for (unsigned w = 0; w < DM_OPUS_CACHE_WAYS; w++) {
-            c->sets[s].ways[w] = (dm_opus_slot){0, NULL, 0};
+            atomic_init(&c->sets[s].ways[w].key, 0u); atomic_init(&c->sets[s].ways[w].val, NULL); atomic_init(&c->sets[s].ways[w].ch, 0);
         }
     }
 }
@@ -61,7 +61,7 @@ static inline void *dm_opus_cache_get(const dm_opus_cache *c, uintptr_t key, int
         void *found = NULL;
         int ch = 0;
         for (unsigned w = 0; w < DM_OPUS_CACHE_WAYS; w++) {
-            if (s->ways[w].key == key) { found = s->ways[w].val; ch = s->ways[w].ch; break; }
+            if (atomic_load_explicit(&s->ways[w].key, memory_order_relaxed) == key) { found = atomic_load_explicit(&s->ways[w].val, memory_order_relaxed); ch = atomic_load_explicit(&s->ways[w].ch, memory_order_relaxed); break; }
         }
         atomic_thread_fence(memory_order_acquire);
         uint32_t seq1 = atomic_load_explicit(&s->seq, memory_order_relaxed);
@@ -76,12 +76,13 @@ static inline void dm_opus_cache_put(dm_opus_cache *c, uintptr_t key, void *val,
     pthread_mutex_lock(&c->wmu);
     uint32_t seq = atomic_load_explicit(&s->seq, memory_order_relaxed);
     atomic_store_explicit(&s->seq, seq + 1u, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     unsigned idx = DM_OPUS_CACHE_WAYS;
     for (unsigned w = 0; w < DM_OPUS_CACHE_WAYS; w++) {
-        if (s->ways[w].key == key || !s->ways[w].key) { idx = w; break; }
+        uintptr_t wk = atomic_load_explicit(&s->ways[w].key, memory_order_relaxed); if (wk == key || !wk) { idx = w; break; }
     }
     if (idx >= DM_OPUS_CACHE_WAYS) idx = (unsigned)(s->hand++ & (DM_OPUS_CACHE_WAYS - 1));
-    s->ways[idx] = (dm_opus_slot){key, val, ch};
+    atomic_store_explicit(&s->ways[idx].key, key, memory_order_relaxed); atomic_store_explicit(&s->ways[idx].val, val, memory_order_relaxed); atomic_store_explicit(&s->ways[idx].ch, ch, memory_order_relaxed);
     atomic_store_explicit(&s->seq, seq + 2u, memory_order_release);
     pthread_mutex_unlock(&c->wmu);
 }
@@ -91,10 +92,11 @@ static inline void dm_opus_cache_del(dm_opus_cache *c, uintptr_t key) {
     dm_opus_set *s = &c->sets[dm_opus_cache_set(key)];
     pthread_mutex_lock(&c->wmu);
     for (unsigned w = 0; w < DM_OPUS_CACHE_WAYS; w++) {
-        if (s->ways[w].key == key) {
+        if (atomic_load_explicit(&s->ways[w].key, memory_order_relaxed) == key) {
             uint32_t seq = atomic_load_explicit(&s->seq, memory_order_relaxed);
             atomic_store_explicit(&s->seq, seq + 1u, memory_order_release);
-            s->ways[w] = (dm_opus_slot){0, NULL, 0};
+            atomic_thread_fence(memory_order_release);
+            atomic_store_explicit(&s->ways[w].key, 0u, memory_order_relaxed); atomic_store_explicit(&s->ways[w].val, NULL, memory_order_relaxed); atomic_store_explicit(&s->ways[w].ch, 0, memory_order_relaxed);
             atomic_store_explicit(&s->seq, seq + 2u, memory_order_release);
             break;
         }

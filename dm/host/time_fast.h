@@ -67,6 +67,7 @@ static inline void time_fast_ctx_write(time_fast_ctx_slot *s, int64_t d,
     memcpy(w, ctx, 0x20);
     uint64_t q = atomic_load_explicit(&s->seq, memory_order_relaxed);
     atomic_store_explicit(&s->seq, (q + 1u) | 1ull, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     atomic_store_explicit(&s->drift, d, memory_order_relaxed);
     for (int i = 0; i < 4; i++)
         atomic_store_explicit(&s->w[i], w[i], memory_order_relaxed);
@@ -84,6 +85,7 @@ static inline int time_fast_ctx_read(const time_fast_ctx_slot *s, int64_t ft,
         uint64_t w[4];
         for (int i = 0; i < 4; i++)
             w[i] = atomic_load_explicit(&s->w[i], memory_order_relaxed);
+        atomic_thread_fence(memory_order_acquire);
         uint64_t s2 = atomic_load_explicit(&s->seq, memory_order_acquire);
         if (s1 == s2) {
             memcpy(out, w, 0x20);
@@ -111,6 +113,7 @@ static inline void time_fast_cal_write(time_fast_cal_slot *s, int64_t sec,
     if (ai) memcpy(aw, ai, 24);
     uint64_t q = atomic_load_explicit(&s->seq, memory_order_relaxed);
     atomic_store_explicit(&s->seq, (q + 1u) | 1ull, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     atomic_store_explicit(&s->posix_sec, sec, memory_order_relaxed);
     atomic_store_explicit(&s->tz_tag, tz, memory_order_relaxed);
     atomic_store_explicit(&s->ct_w, cw, memory_order_relaxed);
@@ -132,6 +135,7 @@ static inline int time_fast_cal_read(const time_fast_cal_slot *s, int64_t sec,
         uint64_t aw[3];
         for (int i = 0; i < 3; i++)
             aw[i] = atomic_load_explicit(&s->ai_w[i], memory_order_relaxed);
+        atomic_thread_fence(memory_order_acquire);
         uint64_t s2 = atomic_load_explicit(&s->seq, memory_order_acquire);
         if (s1 == s2) {
             if (ct_out) memcpy(ct_out, &cw, 8);
@@ -154,6 +158,7 @@ static inline void time_fast_loc_write(time_fast_loc_slot *s, uint64_t tz,
     memcpy(lw, in, 0x24);
     uint64_t q = atomic_load_explicit(&s->seq, memory_order_relaxed);
     atomic_store_explicit(&s->seq, (q + 1u) | 1ull, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     atomic_store_explicit(&s->tz_tag, tz, memory_order_relaxed);
     for (int i = 0; i < 5; i++)
         atomic_store_explicit(&s->loc_w[i], lw[i], memory_order_relaxed);
@@ -170,6 +175,7 @@ static inline int time_fast_loc_read(const time_fast_loc_slot *s, uint64_t tz,
         uint64_t lw[5];
         for (int i = 0; i < 5; i++)
             lw[i] = atomic_load_explicit(&s->loc_w[i], memory_order_relaxed);
+        atomic_thread_fence(memory_order_acquire);
         uint64_t s2 = atomic_load_explicit(&s->seq, memory_order_acquire);
         if (s1 == s2) {
             memcpy(out, lw, 0x24);

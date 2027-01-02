@@ -212,6 +212,7 @@ static inline uint32_t vka_timg_chunk_bit(uint64_t c) {
 
 static inline void vka_timg_wf_clear(vka_timg_wfilter_t *wf) {
     atomic_fetch_add_explicit(&wf->seq, 1u, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     atomic_store_explicit(&wf->active, 0u, memory_order_relaxed);
     atomic_store_explicit(&wf->huge, 0u, memory_order_relaxed);
     atomic_store_explicit(&wf->lo, UINT64_MAX, memory_order_relaxed);
@@ -226,6 +227,7 @@ static inline void vka_timg_wf_add(vka_timg_wfilter_t *wf, uint64_t addr, uint64
     if (!bytes) return;
     uint64_t hi = addr > UINT64_MAX - bytes ? UINT64_MAX : addr + bytes;
     atomic_fetch_add_explicit(&wf->seq, 1u, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     if (!atomic_load_explicit(&wf->init, memory_order_relaxed) ||
         !atomic_load_explicit(&wf->active, memory_order_relaxed)) {
         atomic_store_explicit(&wf->lo, addr, memory_order_relaxed);
@@ -255,27 +257,29 @@ static inline int vka_timg_wf_may_overlap(const vka_timg_wfilter_t *wf, uint64_t
     if (!n) return 0;
     uint32_t s0 = atomic_load_explicit(&wf->seq, memory_order_acquire);
     if (s0 & 1u) return 1;
-    if (!atomic_load_explicit(&wf->active, memory_order_relaxed)) return 0;
-    uint64_t qhi = addr > UINT64_MAX - n ? UINT64_MAX : addr + n;
-    uint64_t lo = atomic_load_explicit(&wf->lo, memory_order_relaxed);
-    uint64_t hi = atomic_load_explicit(&wf->hi, memory_order_relaxed);
     int ov = 0;
-    if (addr < hi && qhi > lo) {
-        if (atomic_load_explicit(&wf->huge, memory_order_relaxed)) {
-            ov = 1;
-        } else {
-            uint64_t c0 = addr >> 16, c1 = (qhi - 1u) >> 16;
-            if (c1 - c0 >= VKA_TIMG_MAX_CHUNKS) {
+    if (atomic_load_explicit(&wf->active, memory_order_relaxed)) {
+        uint64_t qhi = addr > UINT64_MAX - n ? UINT64_MAX : addr + n;
+        uint64_t lo = atomic_load_explicit(&wf->lo, memory_order_relaxed);
+        uint64_t hi = atomic_load_explicit(&wf->hi, memory_order_relaxed);
+        if (addr < hi && qhi > lo) {
+            if (atomic_load_explicit(&wf->huge, memory_order_relaxed)) {
                 ov = 1;
             } else {
-                for (uint64_t c = c0; c <= c1; c++) {
-                    uint32_t b = vka_timg_chunk_bit(c);
-                    uint64_t w = atomic_load_explicit(&wf->bloom[b >> 6], memory_order_relaxed);
-                    if (w & (UINT64_C(1) << (b & 63u))) { ov = 1; break; }
+                uint64_t c0 = addr >> 16, c1 = (qhi - 1u) >> 16;
+                if (c1 - c0 >= VKA_TIMG_MAX_CHUNKS) {
+                    ov = 1;
+                } else {
+                    for (uint64_t c = c0; c <= c1; c++) {
+                        uint32_t b = vka_timg_chunk_bit(c);
+                        uint64_t w = atomic_load_explicit(&wf->bloom[b >> 6], memory_order_relaxed);
+                        if (w & (UINT64_C(1) << (b & 63u))) { ov = 1; break; }
+                    }
                 }
             }
         }
     }
+    atomic_thread_fence(memory_order_acquire);
     uint32_t s1 = atomic_load_explicit(&wf->seq, memory_order_acquire);
     if (s0 != s1) return 1;
     return ov;
