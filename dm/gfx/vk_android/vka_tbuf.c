@@ -28,6 +28,9 @@ typedef struct { int id, format; uint64_t addr, bytes; uint32_t elems; vka_fmt f
 static int tb_of(int id, tb_t *t) {
     if (!vka_tex_id_buffer(id, &t->addr, &t->elems, &t->format) || !t->elems) return 0;
     if (!vka_fmt_of(t->format, &t->f)) return 0;   // (logged by vka_fmt_of)
+    if (t->f.vk == VK_FORMAT_A1R5G5B5_UNORM_PACK16) {
+        VRED_ONCE("RGB5A1 fallback cannot swizzle texel buffers"); return 0;
+    }
     if (t->f.bw != 1 || t->f.bh != 1 || t->f.kind >= 3 || !t->f.bpb) { VRED_ONCE("buffer texture of NVN format %#x: not a plain colour format, not bound", t->format); return 0; }
     t->id = id; t->bytes = (uint64_t)t->elems * t->f.bpb;
     return 1;
@@ -286,6 +289,16 @@ void vka_tbuf_refresh(int id, uint8_t dim, VkCommandBuffer cb) {
                                   .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = x->img,
                                   .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
         vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &b);
+        // A 2D fetch beyond the logical end can still address the unused columns
+        // of the final row. Copies never write those texels, even on a refresh.
+        if (is2d && x->h > 1 && t.elems % ROW) {
+            VkClearColorValue zero = {0};
+            vk.vkCmdClearColorImage(cb, x->img, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &b.subresourceRange);
+            b.oldLayout = b.newLayout;
+            b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                    0, 0, NULL, 0, NULL, 1, &b);
+        }
         x->laid = 1;
     }
     VkBufferImageCopy rg[2]; uint32_t nr = 0;

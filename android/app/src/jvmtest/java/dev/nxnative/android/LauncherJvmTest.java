@@ -217,6 +217,16 @@ public final class LauncherJvmTest {
         // The DLSS stand-in's Upscaler row (build.gradle dlssOf, the 17th column, after fps_limit): only with "1"
         check(!l.get(0).dlss && !lim.dlss && Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\t\t\t\t\t\t\t\t1").get(0).dlss
                 && !Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\t\t\t\t\t\t\t1\t").get(0).dlss, "dlss column");
+        String fp16Row = "0400FFFF00000001\tM\t0\tx" + "\t".repeat(35);
+        List<String> fp16 = new java.util.ArrayList<>();
+        Profile.addFp16Env(fp16, Profile.parse(fp16Row + "TU_DEBUG=syncdraw").get(0));
+        check(fp16.equals(List.of("TU_DEBUG=syncdraw,fp16", "FD_MESA_DEBUG=fp16")), "Fast FP16 keeps draw serialization");
+        fp16.clear();
+        Profile.addFp16Env(fp16, Profile.parse(fp16Row + "FD_MESA_DEBUG=nobin TU_DEBUG=sysmem,fp16").get(0));
+        check(fp16.equals(List.of("TU_DEBUG=sysmem,fp16", "FD_MESA_DEBUG=nobin,fp16")), "preserve both lists without duplicate flags");
+        fp16.clear();
+        Profile.addFp16Env(fp16, l.get(0));
+        check(fp16.equals(List.of("TU_DEBUG=fp16", "FD_MESA_DEBUG=fp16")), "Fast FP16 without profile defaults");
         // guest_vk high_rate (build.gradle highRateOf, the 37th column): only with "1"; its frame limit list adds 120 and 90 where the display's fastest mode reaches them
         check(Profile.parse("0400FFFF00000001\tM\t0\tx" + "\t".repeat(33) + "1").get(0).highRate && !Profile.parse("0400FFFF00000001\tM\t0\tx" + "\t".repeat(32) + "1\t").get(0).highRate
                 && !l.get(0).highRate, "high_rate column");
@@ -884,6 +894,27 @@ public final class LauncherJvmTest {
         check(snapshot(oldRoot).equals(before), "the old folder is untouched (files, sizes, hashes, times)");
         check(!SaveMigrate.staging(app).exists(), "no staging folder left");
         check(!SaveMigrate.needed(old, app), "not needed again");
+        // Interrupted after the final rename. Incomplete data must never
+        // count as an unrelated existing app save, or be deleted in place.
+        check(SaveMigrate.staging(app).mkdirs(), "recreate migration workspace");
+        SaveStore.writeManifest(r.copied, SaveMigrate.receipt(app));
+        try (SaveStore.Lock busy = SaveStore.lock(app)) {
+            check(SaveMigrate.migrate(old, app).state == SaveMigrate.State.FAILED && SaveMigrate.receipt(app).exists(),
+                  "a competing migration leaves the owner's receipt intact");
+        }
+        check(SaveMigrate.migrate(old, app).state == SaveMigrate.State.COPIED && !SaveMigrate.receipt(app).exists(),
+              "verify both published trees after a restart");
+        check(SaveMigrate.staging(app).mkdirs(), "stage a failed verification");
+        SaveStore.writeManifest(r.copied, SaveMigrate.receipt(app));
+        write(new File(app, "slot0.bin"), "unexpected content");
+        check(SaveMigrate.migrate(old, app).state == SaveMigrate.State.FAILED && SaveMigrate.needed(old, app),
+              "a failed verification remains pending");
+        check(text(new File(app, "slot0.bin")).equals("unexpected content") && snapshot(oldRoot).equals(before),
+              "neither save is destroyed");
+        File missing = new File(oldRoot, "unavailable");
+        check(SaveMigrate.migrate(missing, app).state == SaveMigrate.State.FAILED && SaveMigrate.receipt(app).exists(),
+              "a missing source cannot certify an interrupted publication");
+        check(SaveMigrate.receipt(app).delete(), "clear synthetic receipt");
         // never over a save: the app's own save stays as it is, however the old one changes
         write(new File(app, "slot0.bin"), "slot0 played in the app");
         write(new File(old, "slot0.bin"), "slot0 played by an older version");
@@ -914,6 +945,16 @@ public final class LauncherJvmTest {
         check(r.state == SaveMigrate.State.FAILED && r.message.contains("unfinished"), "an old save with a journal is not copied: " + r);
         check(!SaveMigrate.hasSave(app4) && snapshot(old4.getParentFile()).equals(before), "nothing in the app, the old folder untouched");
 
+        // A swap can leave the live path absent between the two renames.
+        File swapRoot = new File(t, "between-renames");
+        File src = new File(swapRoot, "source"), dst = new File(swapRoot, "destination");
+        write(new File(src.getPath() + ".old/slot"), "recover me");
+        check(SaveMigrate.needed(src, dst) && SaveMigrate.migrate(src, dst).state == SaveMigrate.State.FAILED,
+              "an interrupted source swap must recover before starting an empty app save");
+        write(new File(dst.getPath() + ".old/slot"), "newer app save");
+        check(!SaveMigrate.needed(old2, dst) && SaveMigrate.migrate(old2, dst).state == SaveMigrate.State.APP_HAS_SAVE
+              && !dst.exists(), "an interrupted app swap takes precedence over migration");
+
         // a copy that fails part way leaves no save to play from, and the next start copies it whole
         File t5 = new File(t, "fail"), old5 = save(new File(t5, "Switch2"), "five"), app5 = new File(t5, "appdata/saves/040074A01BF12000");
         write(new File(SaveStore.device(old5), "dev.bin"), "device five");
@@ -932,6 +973,10 @@ public final class LauncherJvmTest {
             check(r.state == SaveMigrate.State.COPIED && SaveStore.scanParts(SaveStore.parts(app5)).diff(SaveStore.scanParts(SaveStore.parts(old5))) == null,
                     "the next start copies it whole (the device save left in the app was the old one's copy): " + r);
         } else System.err.println("a failed move: not checked, this host cannot make a folder unwritable");
+        File conflict = new File(t, "save-path-is-a-file");
+        write(conflict, "preserve");
+        check(SaveMigrate.migrate(old2, conflict).state == SaveMigrate.State.FAILED && text(conflict).equals("preserve"),
+              "never remove a file at a supposed empty directory");
         // a device save in the app that is not the old one's copy: not played as half a save
         File t6 = new File(t, "foreigndevice"), old6 = save(new File(t6, "Switch2"), "six"), app6 = new File(t6, "appdata/saves/040074A01BF12000");
         write(new File(SaveStore.device(old6), "dev.bin"), "device six");
@@ -939,11 +984,65 @@ public final class LauncherJvmTest {
         r = SaveMigrate.migrate(old6, app6);
         check(r.state == SaveMigrate.State.FAILED && !SaveStore.hasFiles(app6) && text(new File(SaveStore.device(app6), "dev.bin")).equals("another device save"),
                 "a foreign device save: refused, kept, nothing copied: " + r);
+        interrupted(new File(t, "interrupted"));
         // the old save in use (a backup of it works in this process): refused, nothing copied
         File t7 = new File(t, "locked"), old7 = save(new File(t7, "Switch2"), "seven"), app7 = new File(t7, "appdata/saves/040074A01BF12000");
         try (SaveStore.Lock l = SaveStore.lock(old7)) {
             r = SaveMigrate.migrate(old7, app7);
         }
         check(r.state == SaveMigrate.State.FAILED && !SaveMigrate.hasSave(app7), "the old save in use: not copied, " + r);
+    }
+
+    /** The state a process that dies between the last rename and the receipt's removal leaves: the whole copy in the app, and the receipt. {old, app} */
+    static File[] published(File t, String name) throws Exception {
+        File old = save(new File(t, name + "/Switch2"), name), app = new File(t, name + "/appdata/saves/040074A01BF12000");
+        write(new File(SaveStore.device(old), "dev.bin"), "device " + name);
+        SaveMigrate.Result r = SaveMigrate.migrate(old, app);
+        check(r.state == SaveMigrate.State.COPIED && SaveMigrate.staging(app).mkdirs(), "set up " + name + ": " + r);
+        SaveStore.writeManifest(r.copied, SaveMigrate.receipt(app));
+        return new File[] {old, app};
+    }
+
+    static boolean copyOf(File old, File app) throws IOException {
+        return SaveStore.scanParts(SaveStore.parts(app)).diff(SaveStore.scanParts(SaveStore.parts(old))) == null;
+    }
+
+    static void interrupted(File t) throws Exception {
+        // the old folder is gone at the next start: the copy is whole by its receipt, and it is the only save there is
+        File[] p = published(t, "gone");
+        Map<String, String> before = snapshot(p[1]);
+        SaveStore.deleteTree(p[0].getParentFile());
+        SaveMigrate.Result r = SaveMigrate.migrate(p[0], p[1]);
+        check(r.state == SaveMigrate.State.COPIED && r.copied.files == 3 && snapshot(p[1]).equals(before), "the old folder gone: the published copy is played, " + r);
+        check(!SaveMigrate.staging(p[1]).exists() && !p[0].getParentFile().exists(), "no staging left, nothing made where the old folder was");
+        check(SaveMigrate.migrate(p[0], p[1]).state == SaveMigrate.State.APP_HAS_SAVE, "and it is the app's save from then on");
+        // gone, and the copy is not the receipt's: nothing certifies it
+        p = published(t, "damaged");
+        SaveStore.deleteTree(p[0].getParentFile());
+        write(new File(p[1], "slot0.bin"), "damaged");
+        check(SaveMigrate.migrate(p[0], p[1]).state == SaveMigrate.State.FAILED && SaveMigrate.receipt(p[1]).exists() && text(new File(p[1], "slot0.bin")).equals("damaged"),
+                "a damaged copy without its source stays pending, untouched");
+
+        // the old save changed (played, or restored into): it is the newer one, copied again whole, its device save too
+        p = published(t, "changed");
+        write(new File(p[0], "slot0.bin"), "played since");
+        write(new File(SaveStore.device(p[0]), "dev.bin"), "device since");
+        before = snapshot(p[0].getParentFile());
+        r = SaveMigrate.migrate(p[0], p[1]);
+        check(r.state == SaveMigrate.State.COPIED && text(new File(p[1], "slot0.bin")).equals("played since") && copyOf(p[0], p[1]), "a changed old save is copied again: " + r);
+        check(!SaveMigrate.staging(p[1]).exists() && snapshot(p[0].getParentFile()).equals(before), "no staging left; the old folder untouched");
+        // stopped again between taking back the main save and the device save: the next start goes on
+        p = published(t, "again");
+        write(new File(SaveStore.device(p[0]), "dev.bin"), "device since");
+        check(p[1].renameTo(new File(SaveMigrate.staging(p[1]), "withdrawn-main")), "set up: only the main save taken back");
+        r = SaveMigrate.migrate(p[0], p[1]);
+        check(r.state == SaveMigrate.State.COPIED && copyOf(p[0], p[1]), "a taking back that stopped half way is finished: " + r);
+        // changed, and the app save is not the receipt's either: both kept, the main save not moved for a device save that differs
+        p = published(t, "both");
+        write(new File(p[0], "slot0.bin"), "played since");
+        write(new File(SaveStore.device(p[1]), "dev.bin"), "another device save");
+        before = snapshot(p[1].getParentFile());
+        r = SaveMigrate.migrate(p[0], p[1]);
+        check(r.state == SaveMigrate.State.FAILED && SaveMigrate.needed(p[0], p[1]) && snapshot(p[1].getParentFile()).equals(before), "two different saves: neither is touched, " + r);
     }
 }

@@ -327,6 +327,7 @@ final class GameSettings {
     /** Builds the page into content (Ui.page's column); again builds it once more after a choice (keeping the place), close returns to Home */
     static void build(MainActivity a, LinearLayout outer, Game card, Runnable again, Runnable close) {
         Game g = Edition.forSettings(a, card);   // the settings below are those of the program Play starts; the page's top, its files and its saves are the card's
+        boolean editionReady = g == card || Edition.ready(a, card);   // false: the switch is on and the edition has no setup yet
         String id = g.titleId;
         if (!id.equals(customFor)) { customFor = id; custom = Prefs.customPicked(a, id); }
         boolean wide = a.getResources().getConfiguration().screenWidthDp >= 600;
@@ -351,6 +352,8 @@ final class GameSettings {
                     .value(on ? Tx.s(R.string.game_play_starts_the_switch_2) : Tx.s(R.string.game_play_starts_the_switch_game))
                     .toggle(a, on, (b, x) -> { Edition.set(a, card.titleId, x); again.run(); });
             ed.addView(s.view);
+            if (on && !editionReady)
+                ed.addView(new Ui.Setting(a, "🛠", Tx.s(R.string.common_prepare), v -> a.prepareEdition(card)).value(Tx.s(R.string.home_no_pack_for_the_switch)).chevron(a).view);
         }
         if (tab.equals(GAME) && ExperimentalGames.available()) {
             String selected = ExperimentalGames.selectedId(a, card);
@@ -360,7 +363,7 @@ final class GameSettings {
                         v -> CompatibilityReport.show(a, card, selected, v)).chevron(a).view);
             }
         }
-        if (t == 0 || tab.equals(STORAGE)) shaderUpdateCard(a, content, card, again);   // where the page opens, and where the game's files are: not over every tab
+        if (editionReady && (t == 0 || tab.equals(STORAGE))) shaderUpdateCard(a, content, g, again);   // where the page opens, and where the game's files are: not over every tab
         if (tab.equals(SAVES) || tab.equals(STORAGE)) { a.gameTab(content, card, tab.equals(SAVES)); return; }
         if (tab.equals(SPEED)) Ui.add(content, Ui.statusChip(a, chipText(a, id)), 12, Ui.wrap());
 
@@ -584,6 +587,7 @@ final class GameSettings {
                 .value(AppVolume.label(Prefs.volume(a, id))).chevron(a), () -> Prefs.ownVolume(a, id)));
         // files the player adds: with the main rows once there are some (or the profile brings a cheat file), else one short line each under More
         CheatsUi.rows(a, g, CheatsUi.used(a, id) ? options::add : row -> rare.accept(GAME, row), again);
+        rare.accept(GAME, DuoUi.row(a, g, again));
         ModsUi.row(a, g, ModsUi.used(a, id) ? options::add : row -> rare.accept(GAME, row), again);
         rare.accept(GAME, Covers.row(a, card, again));
         if (BifrostBridge.supports(id))
@@ -606,7 +610,7 @@ final class GameSettings {
             controls.add(own.add(new Ui.Setting(a, "🖱️", Tx.s(R.string.game_touch_input), v -> touchInput(a, g, again))   // a setting of the game alone (Settings has no row), as Screen scaling
                     .value(Tx.arr(R.array.arr_touch_input)[TouchControls.touchInput(a, id)]).chevron(a), () -> TouchControls.ownTouchInput(a, id)));
         if (TouchControls.touchMouseGame(id) && TouchControls.touchInput(a, id) == TouchControls.INPUT_MOUSE) {   // the Mouse settings, only while Touch input is Mouse (also in the in-game panel)
-            controls.add(own.add(new Ui.Setting(a, "📍", Tx.s(R.string.game_mouse_position), v -> mouseChoice(a, g, TouchControls.MOUSE_POS, R.string.game_mouse_position, Tx.arr(R.array.arr_mouse_position), again))
+            if (!TouchControls.relativeMouseGame(id)) controls.add(own.add(new Ui.Setting(a, "📍", Tx.s(R.string.game_mouse_position), v -> mouseChoice(a, g, TouchControls.MOUSE_POS, R.string.game_mouse_position, Tx.arr(R.array.arr_mouse_position), again))
                     .value(Tx.arr(R.array.arr_mouse_position)[TouchControls.mouseSetting(a, id, TouchControls.MOUSE_POS)]).chevron(a), () -> TouchControls.ownMouseSetting(a, id, TouchControls.MOUSE_POS)));
             controls.add(own.add(new Ui.Setting(a, "✋", Tx.s(R.string.game_mouse_drag), v -> mouseChoice(a, g, TouchControls.MOUSE_DRAG, R.string.game_mouse_drag, Tx.arr(R.array.arr_mouse_drag), again))
                     .value(Tx.arr(R.array.arr_mouse_drag)[TouchControls.mouseSetting(a, id, TouchControls.MOUSE_DRAG)]).chevron(a), () -> TouchControls.ownMouseSetting(a, id, TouchControls.MOUSE_DRAG)));

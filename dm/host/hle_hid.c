@@ -61,25 +61,52 @@ static void shake_note(void) {
 // game share its rumble, which goes to the one last used (vib_pick). A stick's small moves do not count: a resting DualShock 4's sticks change all the time
 static _Atomic uint64_t g_pad_used[DM_PLAYERS];
 static int tilted(int32_t v) { return v > STICK_THRESH || v < -STICK_THRESH; }
+// Only the relative mouse shares its touch surface with a pad. Resume at a fresh contact.
+enum { JC_OFF, JC_ACTIVE, JC_PAUSED };
+static _Atomic int g_jc;
 static void pad_used(int p, uint64_t pressed, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
+    if (!p && atomic_load(&g_jc) == JC_ACTIVE &&
+        ((pressed & ~DM_BTN_SHAKE) || tilted(lx) || tilted(ly) || tilted(rx) || tilted(ry))) {
+        int active = JC_ACTIVE;
+        atomic_compare_exchange_strong(&g_jc, &active, JC_PAUSED);
+    }
     if (pressed || tilted(lx) || tilted(ly) || tilted(rx) || tilted(ry)) atomic_store(&g_pad_used[p], now_ns());
 }
+// A read of the game and a publication each see a whole state, sticks included. The state a button change replaces is kept until the player's next read (before_change), so
+// presses and releases between two reads survive, also when the button ends as it began
+enum { NPAD_HISTORY = 16 };
+typedef struct {
+    uint32_t id, style, src, hold;   // what the samples show; style 0: none yet
+    int pending;                     // edges since the last read, the newest first
+    NpadState past[NPAD_HISTORY], edges[NPAD_HISTORY];   // past: the samples the game was given, each with its number for good
+} pad_history;
+static pad_history g_history[DM_PLAYERS];   // under input_mu
+static pthread_mutex_t input_mu = PTHREAD_MUTEX_INITIALIZER;
+static void before_change(int p);
+static uint64_t publish_input(int p, _Atomic uint64_t *btn, _Atomic uint64_t *latch, _Atomic uint64_t *axes, uint64_t buttons, uint64_t sticks) {
+    pthread_mutex_lock(&input_mu);
+    uint64_t old = atomic_load(btn);
+    if ((old ^ buttons) & 0xffff) before_change(p);
+    atomic_store(btn, buttons); atomic_fetch_or(latch, buttons & ~old); atomic_store(axes, sticks);
+    pthread_mutex_unlock(&input_mu);
+    return buttons & ~old;   // the new presses
+}
 void dm_input_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
-    uint64_t old = atomic_exchange(&g_btn, buttons); atomic_fetch_or(&g_latch, buttons & ~old); atomic_store(&g_axes, pack(lx, ly, rx, ry));
-    pad_used(0, buttons & ~old, lx, ly, rx, ry);   // the keyboard and the touch gamepad are player 1's
+    pad_used(0, publish_input(0, &g_btn, &g_latch, &g_axes, buttons, pack(lx, ly, rx, ry)), lx, ly, rx, ry);   // the keyboard and the touch gamepad are player 1's
     shake_note();
 }
 void dm_pad_set_player(int p, uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
     if (p < 0 || p >= DM_PLAYERS) return;
-    uint64_t old = atomic_exchange(&g_pad_btn[p], buttons); atomic_fetch_or(&g_pad_latch[p], buttons & ~old); atomic_store(&g_pad_axes[p], pack(lx, ly, rx, ry));
-    pad_used(p, buttons & ~old, lx, ly, rx, ry);
+    pad_used(p, publish_input(p, &g_pad_btn[p], &g_pad_latch[p], &g_pad_axes[p], buttons, pack(lx, ly, rx, ry)), lx, ly, rx, ry);
     if (!p) shake_note();
 }
 void dm_pad_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) { dm_pad_set_player(0, buttons, lx, ly, rx, ry); }
 static void script_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
-    uint64_t old = atomic_exchange(&g_sc_btn, buttons); atomic_fetch_or(&g_sc_latch, buttons & ~old); atomic_store(&g_sc_axes, pack(lx, ly, rx, ry));
+    publish_input(0, &g_sc_btn, &g_sc_latch, &g_sc_axes, buttons, pack(lx, ly, rx, ry));
     shake_note();
 }
+static _Atomic uint64_t g_read_ns;
+uint64_t dm_input_read_time(void) { return atomic_load(&g_read_ns); }   // when the game last read a controller's state (now_ns; 0: never)
 uint64_t dm_input_samples(void) { return (uint64_t)atomic_load(&g_sampling); }
 // DM_KEYS scripted input (for tests): "seconds:key[+key][~hold seconds][*count/interval seconds],...", e.g. "8:A,12:A,15:Down~0.5,16:A+B,40:A*80/2" (A every 2 s from 40 s on, 80 times). Key names A B X Y LS RS L R ZL ZR (plus the sticks LLeft LUp LRight LDown and RLeft RUp RRight RDown) Plus Minus Left Up Right Down, left stick LLeft LUp LRight LDown,
 //   L<x>/<y> and R<x>/<y> = a stick tilted part way (each -1 to 1, y up: a cursor that a full tilt sweeps past its target), T<x>x<y> = a touch at normalized picture coordinates (origin top left) for the hold time, and Shake = the controller shaken for the hold time (at least one whole shake);
@@ -443,7 +470,11 @@ void dm_pad_players(uint32_t mask) {
     mask = (mask | 1u | atomic_load(&g_ctl_players)) & ((1u << DM_PLAYERS) - 1);
     uint32_t was_first = style_of(0), old = atomic_exchange(&g_players, mask);
     for (int p = 1; p < DM_PLAYERS; p++) if ((old ^ mask) >> p & 1) {
-        if (!(mask >> p & 1)) dm_pad_set_player(p, 0, 0, 0, 0, 0);   // a controller that went away leaves nothing pressed
+        pthread_mutex_lock(&input_mu);
+        g_history[p].style = 0;   // a controller that comes starts without the last one's samples, also in player 1's when it is merged there
+        if (g_history[0].src >> p & 1) g_history[0].style = 0;
+        if (!(mask >> p & 1)) { atomic_store(&g_pad_btn[p], 0); atomic_store(&g_pad_axes[p], 0); atomic_store(&g_pad_latch[p], 0); }   // one that went away leaves nothing pressed
+        pthread_mutex_unlock(&input_mu);
         if (atomic_load(&g_ids_supported) & id_bit((uint32_t)p)) { style_changed((uint32_t)p); style_log((uint32_t)p); }
     }
     if (style_of(0) != was_first) npad_restyled(0);   // a merged player with its own style came or went (chosen_style)
@@ -621,30 +652,30 @@ static uint64_t single_joy_fold(uint32_t style, uint64_t b, int32_t a[4]) {
     }
     return f;
 }
-static void fill(NpadState *s, uint32_t id, uint32_t style) {
-    styles_now(1, "the game reads a controller's state without having set its supported styles");   // a no-op once they are set
-    memset(s, 0, sizeof *s);
-    s->sampling = atomic_fetch_add(&g_sampling, 1) + 1;
-    int pl = player_of(id);
-    uint32_t shown = style_for_player(id, pl);
-    if (!(shown & style)) return;   // no controller of this id / style: attributes = 0
+// The state of player pl's controller on npad id, under input_mu. deferred: the game's read, which takes the latched presses into the newest sample (a game may ask for the whole
+// history and use only that entry) and is recorded; *deferred = one of them was released again. NULL: a look at the state before a change, which takes nothing
+static NpadState pad_snapshot(int pl, uint32_t id, uint32_t shown, uint32_t src, int *deferred) {
+    NpadState state = {0}, *s = &state;
+    uint64_t b = 0, pressed = 0; int32_t a[4] = {0};
     // Player 1: keyboard / touch, script, its controller and the players merged into it; another player: its own controller path
-    uint32_t src = pl ? 1u << pl : 1u | merged_players();
-    uint64_t b = 0; int32_t a[4] = {0};
     if (!pl) {
-        keys_sync();   // DM_KEYS frame steps due in this frame, before the read
-        b = atomic_load(&g_btn) | atomic_exchange(&g_latch, 0);
+        b = atomic_load(&g_btn);
+        if (deferred) pressed = atomic_exchange(&g_latch, 0);
         uint64_t k = atomic_load(&g_axes); for (int i = 0; i < 4; i++) a[i] = ax(k, i);
     }
     for (int p = 0; p < DM_PLAYERS; p++) if (src >> p & 1) {
-        b |= atomic_load(&g_pad_btn[p]) | atomic_exchange(&g_pad_latch[p], 0);
+        b |= atomic_load(&g_pad_btn[p]);
+        if (deferred) pressed |= atomic_exchange(&g_pad_latch[p], 0);
         uint64_t v = atomic_load(&g_pad_axes[p]); for (int i = 0; i < 4; i++) a[i] = pick(a[i], ax(v, i));
     }
     if (!pl) {   // the physical sources so far (DM_REC records them, DM_BTN_SHAKE only from player 1's own controller and the keyboard, as shake_note), then the scripted path
-        if (atomic_load_explicit(&g_rec_on, memory_order_relaxed)) rec_read((b & 0xffffull) | ((atomic_load(&g_btn) | atomic_load(&g_pad_btn[0])) & DM_BTN_SHAKE), a);
-        b |= atomic_load(&g_sc_btn) | atomic_exchange(&g_sc_latch, 0);
+        if (deferred && atomic_load_explicit(&g_rec_on, memory_order_relaxed))
+            rec_read(((b | pressed) & 0xffffull) | ((atomic_load(&g_btn) | atomic_load(&g_pad_btn[0])) & DM_BTN_SHAKE), a);
+        b |= atomic_load(&g_sc_btn);
+        if (deferred) pressed |= atomic_exchange(&g_sc_latch, 0);
         uint64_t c = atomic_load(&g_sc_axes); for (int i = 0; i < 4; i++) a[i] = pick(a[i], ax(c, i));
     }
+    if (deferred) { *deferred = (pressed & ~b & 0xffff) != 0; b |= pressed; }
     b &= 0xffffull;
     if (single_joy(shown)) b = single_joy_fold(shown, b, a);
     stick_circle(a);
@@ -660,7 +691,66 @@ static void fill(NpadState *s, uint32_t id, uint32_t style) {
     s->buttons = b;
     s->attributes = ATTR_CONNECTED | (id == NPAD_HANDHELD ? ATTR_WIRED | ATTR_LEFT_CONN | ATTR_LEFT_WIRED | ATTR_RIGHT_CONN | ATTR_RIGHT_WIRED
                                       : shown == STYLE_JOYRIGHT ? ATTR_RIGHT_CONN : shown == STYLE_JOYLEFT ? ATTR_LEFT_CONN : ATTR_LEFT_CONN | ATTR_RIGHT_CONN);
+    return state;
 }
+static void before_change(int p) {
+    if (p && g_history[0].style && g_history[0].src >> p & 1) p = 0;   // merged into player 1
+    pad_history *h = &g_history[p];
+    if (!h->style) return;   // the game has not read this controller
+    NpadState prev = pad_snapshot(p, h->id, h->style, h->src, NULL);
+    if (prev.buttons == (h->pending ? h->edges[0] : h->past[0]).buttons) return;
+    if (h->pending < NPAD_HISTORY - 1) h->pending++;
+    memmove(h->edges + 1, h->edges, (size_t)(h->pending - 1) * sizeof prev);
+    h->edges[0] = prev;
+}
+// GetNpadStates(out, n, id): n entries, newest first, consecutive sampling numbers. On hardware the 16-entry history is always full, and games read all of it whatever count comes
+// back: Super Mario Odyssey (main+0x93fc20) polls every controller slot each frame, which advances the shared sampling number by about 16 per frame, and with only entry 0 written
+// neither stick did anything in play. A sample keeps its number once the game has it: given out again under a newer one, a press already handled is a new press to a game that
+// takes the entries since the last number it saw. So the numbers other reads used up in between are filled with the current state, or, before edges still to come, with the last one
+static int states(NpadState *out, int n, uint32_t id, uint32_t style) {
+    if (n <= 0) return 0;
+    styles_now(1, "the game reads a controller's state without having set its supported styles");   // a no-op once they are set
+    atomic_store(&g_read_ns, now_ns());
+    int pl = player_of(id);
+    uint32_t shown = style_for_player(id, pl);
+    if (!(shown & style)) {   // no controller of this id / style: attributes = 0
+        int64_t top = atomic_fetch_add(&g_sampling, 1) + 1;
+        for (int i = 0; i < n; i++) out[i] = (NpadState){.sampling = top - i};
+        return n;
+    }
+    if (!pl) keys_sync();   // DM_KEYS frame steps due in this frame, before the read
+    pthread_mutex_lock(&input_mu);
+    uint32_t src = pl ? 1u << pl : 1u | merged_players(), hold = single_joy(shown) ? atomic_load_explicit(&g_hold_type, memory_order_relaxed) : 0;
+    pad_history *h = &g_history[pl];
+    if (h->id != id || h->style != shown || h->src != src || h->hold != hold) *h = (pad_history){.id = id, .style = shown, .src = src, .hold = hold};
+    int64_t last = h->past[0].sampling;
+    int deferred;
+    NpadState now = pad_snapshot(pl, id, shown, src, &deferred), *edges = h->edges;
+    if (deferred && h->pending) {   // the newest sample shows a tap: the edge before its release is that sample, and the release is the next read's
+        uint64_t changed = (edges[0].buttons ^ now.buttons) & 0xffff;
+        h->pending = changed ? 0 : h->pending - 1;   // presses that were never down together: only the sample with all of them, or each would count twice
+        edges++;
+    }
+    int64_t step = last + h->pending + 1 - atomic_load(&g_sampling);   // room for every edge above the last read's newest
+    if (step < 1) step = 1;
+    int64_t top = atomic_fetch_add(&g_sampling, step) + step;
+    int fresh = top - last < NPAD_HISTORY ? (int)(top - last) : NPAD_HISTORY;
+    NpadState gap = h->pending ? h->past[0] : now;
+    memmove(h->past + fresh, h->past, (size_t)(NPAD_HISTORY - fresh) * sizeof now);
+    for (int i = 0; i < fresh; i++) {
+        h->past[i] = !i ? now : i <= h->pending ? edges[i - 1] : gap;
+        h->past[i].sampling = top - i;
+    }
+    h->pending = 0;
+    NpadState window[NPAD_HISTORY];
+    int take = n < NPAD_HISTORY ? n : NPAD_HISTORY;
+    memcpy(window, h->past, (size_t)take * sizeof now);
+    pthread_mutex_unlock(&input_mu);
+    memcpy(out, window, (size_t)take * sizeof now);   // guest memory, outside the lock
+    for (int i = take; i < n; i++) { out[i] = window[NPAD_HISTORY - 1]; out[i].sampling = top - i; }
+    return n;
+}
+static void fill(NpadState *s, uint32_t id, uint32_t style) { states(s, 1, id, style); }
 // The cheat VM's key mask (hle_cheats.c "all keys of the mask held"): the OR of every player's controller buttons
 // (the keyboard / touch source's bits included) plus the eight stick-direction pseudo buttons of the merged axes —
 // one flat bitset, not exactly any one npad read (fill() publishes per-npad states with attributes, merges and
@@ -686,17 +776,6 @@ uint64_t dm_cheats_keys(void) {
     if (a[3] < -STICK_THRESH) b |= 1u << 23;
     return b;
 }
-// GetNpadStates(out, n, id): newest first, n entries: the current state repeated with consecutive sampling numbers. The host keeps no history, but on hardware the
-// 16-entry history is always full, and games read all of it whatever count comes back: Super Mario Odyssey (main+0x93fc20) polls every controller slot each frame, which advances
-// the shared sampling number by about 16 per frame, and with only entry 0 written neither stick did anything in play (the camera did not turn at its first hint) while buttons
-// and menus (the stick's direction bits) worked; with every entry written the camera turns
-static int states(NpadState *out, int n, uint32_t id, uint32_t style) {
-    if (n <= 0) return 0;
-    fill(out, id, style);
-    for (int i = 1; i < n; i++) { out[i] = out[0]; out[i].sampling = out[0].sampling - i; }
-    return n;
-}
-
 HLE_FORCE("_ZN2nn3hid14InitializeNpadEv", "connect to the hid service; the host takes input from the front-end state", void, h_hid_InitNpad, void) {}
 // Supported npad ids: players 2..8 are reported only on supported npads; a one-player game ({No1, Handheld}) gets every controller as player 1 (merged_players); a four-player
 // game ({No1..No4, Handheld}) gets players 1..4, and a fifth controller is not used
@@ -704,6 +783,9 @@ HLE_FORCE("_ZN2nn3hid22SetSupportedNpadIdTypeEPKjm", "supported controller ids; 
     uint32_t m = 0; for (uint64_t i = 0; ids && i < n; i++) m |= id_bit(ids[i]);
     uint32_t was = 0, was_first = style_of(0); for (int p = 1; p < DM_PLAYERS; p++) was |= (uint32_t)reported(p) << p;
     if (atomic_exchange(&g_ids_supported, m) == m) return;
+    pthread_mutex_lock(&input_mu);
+    for (int p = 0; p < DM_PLAYERS; p++) g_history[p].style = 0;   // which controllers feed which player changes
+    pthread_mutex_unlock(&input_mu);
     for (int p = 0; p < DM_PLAYERS; p++) dm_haptics_clear(p);
     LOG("hid supported controller ids %#x (bit n: No n+1, bit 8 Handheld, bit 9 Other)", m);
     for (int p = 1; p < DM_PLAYERS; p++) if ((uint32_t)reported(p) != (was >> p & 1)) { style_changed((uint32_t)p); style_log((uint32_t)p); }
@@ -1220,7 +1302,7 @@ HLE_FORCE("_ZN2nn3hid38StoreSixAxisSensorCalibrationParameterERKNS0_19SixAxisSen
     return RES_OK;
 }
 // The touch screen as a mouse (DM_TOUCH_MOUSE=1, hle_nmouse.h): the front end sends its fingers to dm_mouse_set instead of dm_touch_set, and the Nmouse calls below report one
-// standard mouse (GetStandardMouseNmouseHandle, NmouseType bit 3) whose pointer and left button follow them. A standard mouse, not a Joy-Con one: a game counts a device of type
+// profile-selected mouse. The right Joy-Con uses relative motion. For a standard mouse (GetStandardMouseNmouseHandle), a game counts a device of type
 // bit 3 with no other condition, and keeps taking gamepad events beside it (Mewgenics main+0x9e7a40, main+0x9e73a0 drops some only beside a Joy-Con mouse, types 1|2), so a
 // controller still works. With the switch off (any other value, or unset) every answer is the one before. The range of InitializeNmouse is kept either way: the game passes its
 // window size once, at boot. The launcher's Touch input setting (Mouse, for a profile with touch_mouse) turns the same mouse on and off while the game runs (dm_mouse_mode);
@@ -1241,7 +1323,12 @@ static _Atomic int g_nm_leaving;
 static int g_nm_leave;                     // under g_nm_mu: reads still to answer while leaving
 #define NM_HANDLE 0x4d4f5553ull            // the emulated mouse's handle ("MOUS"): any value but the merged handle 0
 _Static_assert(sizeof(dm_touch) == sizeof(nm_finger), "finger layout");
-static int nm_live(uint64_t h) { return atomic_load_explicit(&g_nm_live, memory_order_acquire) && h == NM_HANDLE; }
+#define NM_JC_HANDLE 0x4d4f5552ull
+static int nm_live(uint64_t h) {
+    if (!atomic_load_explicit(&g_nm_live, memory_order_acquire)) return 0;
+    int jc = atomic_load(&g_jc);
+    return h == NM_HANDLE ? jc == JC_OFF : h == NM_JC_HANDLE && jc == JC_ACTIVE;
+}
 static int g_nm_log = -1, g_nm_lines;      // DM_TOUCH_LOG=1: finger gestures, button changes and the pointer the game writes back, up to 500 lines
 static void nm_logf(const char *what, const nm_mouse *m) {   // under g_nm_mu
     if (g_nm_log < 0) g_nm_log = getenv("DM_TOUCH_LOG") != NULL;
@@ -1252,18 +1339,22 @@ static void nm_logf(const char *what, const nm_mouse *m) {   // under g_nm_mu
 static void nm_apply(int restart) {   // under g_nm_mu: on while DM_TOUCH_MOUSE=1 or the launcher's Mouse, once the range is known; restart: InitializeNmouse again (a fresh mouse)
     int w = g_nm_range[0], h = g_nm_range[1], want = (g_nm_mode > 0 || g_nm_front) && w > 0 && h > 0;
     int was = atomic_load_explicit(&g_nm_live, memory_order_acquire) && !atomic_load_explicit(&g_nm_leaving, memory_order_acquire);   // leaving counts as gone
+    if (want && g_nm.relative != (g_nm_front == 2)) restart = 1;
     if (want && !restart && atomic_load_explicit(&g_nm_leaving, memory_order_acquire)) {   // Mouse again before the device went: it stays, buttons up, its sampling numbers go on
         g_nm_leave = 0; atomic_store_explicit(&g_nm_leaving, 0, memory_order_release);
         LOG("hid: Touch input: Mouse again before the emulated mouse went away: it stays");
     } else if (want && (restart || !was)) {
         g_nm_leave = 0; atomic_store_explicit(&g_nm_leaving, 0, memory_order_release);
         int keep = !restart && g_nm.wb_have; int32_t kx = g_nm.wbx, ky = g_nm.wby;   // on again while the game runs: its pointer is where it last wrote it back, not at the centre
-        nm_init(&g_nm, w, h); nm_cfg(&g_nm, g_nm_keep, g_nm_hold, g_nm_win);
+        nm_init(&g_nm, w, h);
+        g_nm.relative = g_nm_front == 2;
+        atomic_store(&g_jc, g_nm.relative ? JC_ACTIVE : JC_OFF);
+        nm_cfg(&g_nm, g_nm_keep, g_nm_hold, g_nm_win);
         if (keep) nm_writeback(&g_nm, kx, ky);
         atomic_store_explicit(&g_nm_live, 1, memory_order_release);
-        LOG("hid: %s: the touch screen drives an emulated mouse (one standard mouse) in the game's %dx%d pointer range: touch to point, tap to click, %s to drag",
+        LOG("hid: %s: the touch screen drives an emulated mouse (outside enabled controls) in the game's %dx%d pointer range: touch to point, tap to click, %s to drag",
             g_nm_mode > 0 ? "DM_TOUCH_MOUSE=1" : "Touch input: Mouse", w, h, g_nm_hold ? "touch and hold still" : "tap, then touch again and hold");
-    } else if (!want && was && nm_leave(&g_nm)) {   // a button is down: it is let go first, the device goes after NM_LEAVE_READS reads (GetNmouseStates)
+    } else if (!want && was && nm_leave(&g_nm) && atomic_load(&g_jc) != JC_PAUSED) {   // a button is down: it is let go first, the device goes after NM_LEAVE_READS reads (GetNmouseStates)
         g_nm_leave = NM_LEAVE_READS; atomic_store_explicit(&g_nm_leaving, 1, memory_order_release);
         LOG("hid: Touch input is no longer Mouse: a button was down; the emulated mouse reports it up for %d more reads, then goes away", NM_LEAVE_READS);
     } else if (!want && was) {
@@ -1282,8 +1373,8 @@ static void nm_range(int w, int h) {
 // The launcher's Touch input (front.h): at start, before the game's InitializeNmouse, and on each change while it runs
 void dm_mouse_mode(int mouse) {
     pthread_mutex_lock(&g_nm_mu);
-    if (g_nm_front != !!mouse) LOG("hid: the launcher's Touch input: %s%s", mouse ? "Mouse" : "not Mouse", g_nm_mode > 0 ? " (DM_TOUCH_MOUSE=1 keeps the mouse on)" : "");
-    g_nm_front = !!mouse;
+    if (g_nm_front != mouse) LOG("hid: the launcher's Touch input: %s%s", mouse ? "Mouse" : "not Mouse", g_nm_mode > 0 ? " (DM_TOUCH_MOUSE=1 keeps the mouse on)" : "");
+    g_nm_front = mouse;
     nm_apply(0);
     pthread_mutex_unlock(&g_nm_mu);
 }
@@ -1301,6 +1392,12 @@ void dm_mouse_set(const dm_touch *t, int n) {
     if (!dm_mouse_active()) return;
     pthread_mutex_lock(&g_nm_mu);
     if (atomic_load_explicit(&g_nm_leaving, memory_order_acquire)) { pthread_mutex_unlock(&g_nm_mu); return; }   // left Mouse since the check above
+    if (atomic_load(&g_jc) == JC_PAUSED) {
+        int fresh = n > 0 && !g_nm.down && !g_nm.rest;
+        nm_leave(&g_nm);
+        if (!fresh) { g_nm.rest = n > 0; pthread_mutex_unlock(&g_nm_mu); return; }
+        atomic_store(&g_jc, JC_ACTIVE);
+    }
     int was = g_nm.down, r = nm_feed(&g_nm, (const nm_finger *)t, n, now_ns());
     if (r || was != g_nm.down) nm_logf(r ? "gesture" : "touch", &g_nm);
     pthread_mutex_unlock(&g_nm_mu);
@@ -1319,11 +1416,11 @@ void dm_mouse_cancel(void) {
 HLE_FORCE("_ZN2nn3hid14FinalizeNmouseEv", "merged mouse: nothing to release", void, h_hid_NmouseFini, void) {}
 HLE_FORCE("_ZN2nn3hid26SetMergedNmouseSourceTypesENS_4util10BitFlagSetILi32ENS0_10NmouseTypeEEE", "merged mouse sources: no device", void, h_hid_NmouseSources, uint32_t types) { (void)types; }
 HLE_FORCE("_ZN2nn3hid21GetMergedNmouseHandleEPNS0_12NmouseHandleE", "merged mouse handle: 0, with no states", int, h_hid_NmouseMerged, uint64_t *out) { *out = 0; return 1; }
-HLE_FORCE("_ZN2nn3hid16GetNmouseTypeSetEPNS_4util10BitFlagSetILi32ENS0_10NmouseTypeEEENS0_12NmouseHandleE", "mouse types: none (DM_TOUCH_MOUSE=1: the touch mouse is a standard mouse)", int, h_hid_NmouseTypes, uint32_t *out, uint64_t h) { *out = nm_live(h) ? 1u << 3 : 0; return 1; }
+HLE_FORCE("_ZN2nn3hid16GetNmouseTypeSetEPNS_4util10BitFlagSetILi32ENS0_10NmouseTypeEEENS0_12NmouseHandleE", "mouse types: standard or right Joy-Con", int, h_hid_NmouseTypes, uint32_t *out, uint64_t h) { *out = nm_live(h) ? (h == NM_JC_HANDLE ? 4u : 8u) : 0; return 1; }
 // The touch mouse: all 16 states every read (a game takes the buttons only then, Mewgenics main+0x9e7a84), newest first
 HLE_FORCE("_ZN2nn3hid15GetNmouseStatesEPiPNS0_11NmouseStateEiNS0_12NmouseHandleE", "mouse states: none (DM_TOUCH_MOUSE=1: the touch mouse's)", int, h_hid_NmouseStates, int *count, void *out, int n, uint64_t h) {
-    if (!nm_live(h)) { *count = 0; return 1; }
     pthread_mutex_lock(&g_nm_mu);
+    if (!nm_live(h)) { pthread_mutex_unlock(&g_nm_mu); *count = 0; return 1; }
     if (atomic_load_explicit(&g_nm_leaving, memory_order_acquire) && g_nm_leave <= 0) {   // the release went out in the reads before (and their write-backs came back): now the device goes away
         atomic_store_explicit(&g_nm_live, 0, memory_order_release); atomic_store_explicit(&g_nm_leaving, 0, memory_order_release);
         LOG("hid: the emulated mouse went away after reporting its buttons up (read %lld)", (long long)g_nm.seq);
@@ -1356,7 +1453,12 @@ HLE_FORCE("_ZN2nn3hid12GetJcmsStateEPNS0_9JcmsStateERKNS0_10JcmsHandleE", "Joy-C
 // The Switch 2's pointer on top of those sensors (Nmouse; Fire Emblem Fortune's Weave initializes it at boot with the 1920x1080 screen it maps the pointer to, main+0x650a24). InitializeNmouse opens the
 // hid service as InitializeJcms does (its Result aborts: sdk+0x6d5340). No controller of the host has the sensor, so there are no handles, and the calls on a handle have nothing to do
 HLE_FORCE("_ZN2nn3hid16InitializeNmouseEPvmii", "Joy-Con mouse pointer: no hid service; no sensor on the host (the range is kept for the touch mouse)", void, h_hid_NmouseInit, void *work, uint64_t size, int w, int h) { (void)work; (void)size; nm_range(w, h); }
-HLE_FORCE("_ZN2nn3hid16GetNmouseHandlesEPNS0_12NmouseHandleEij", "Joy-Con mouse pointer handles: none (no sensor on the host)", int, h_hid_NmouseHandles, void *out, int n, uint32_t id) { (void)out; (void)n; (void)id; return 0; }
+HLE_FORCE("_ZN2nn3hid16GetNmouseHandlesEPNS0_12NmouseHandleEij", "right Joy-Con mouse for player one in relative mode", int, h_hid_NmouseHandles, void *out, int n, uint32_t id) {
+    if (!out || n < 1 || id || !nm_live(NM_JC_HANDLE)) return 0;
+    uint64_t handle = NM_JC_HANDLE;
+    memcpy(out, &handle, sizeof handle);
+    return 1;
+}
 HLE_FORCE("_ZN2nn3hid32SetNmouseButtonConfigJoyLeftJcmsERKNS0_29NmouseButtonConfigJoyLeftJcmsE", "Joy-Con mouse pointer: no sensor on the host", void, h_hid_NmouseCfgL, const void *c) { (void)c; }
 HLE_FORCE("_ZN2nn3hid33SetNmouseButtonConfigJoyRightJcmsERKNS0_30NmouseButtonConfigJoyRightJcmsE", "Joy-Con mouse pointer: no sensor on the host", void, h_hid_NmouseCfgR, const void *c) { (void)c; }
 // Nintendo's own applications tell the hid service which scene they show (Nintendo Switch 2 Welcome Tour's scene modules, at each module's start); the host has no hid service and
@@ -1378,15 +1480,23 @@ HLE_FORCE("_ZN2nn3hid28GetStandardMouseNmouseHandleEPNS0_12NmouseHandleE", "USB 
     if (!nm_live(NM_HANDLE)) return false;
     *out = NM_HANDLE; return true;
 }
-HLE_FORCE("_ZN2nn3hid19EnableNmousePointerENS0_12NmouseHandleEb", "mouse pointer on / off: the merged handle takes it (no device)", bool, h_hid_NmouseEnable, uint64_t hd, int on) { (void)on; return hd == 0; }
+HLE_FORCE("_ZN2nn3hid19EnableNmousePointerENS0_12NmouseHandleEb", "mouse pointer on / off: the merged handle takes it (no device)", bool, h_hid_NmouseEnable, uint64_t hd, int on) { (void)on; return hd == 0 || nm_live(hd); }
 HLE_FORCE("_ZN2nn3hid24SetNmousePointerPositionENS0_12NmouseHandleEii", "mouse pointer position: the merged handle takes it (no device); the touch mouse keeps it", bool, h_hid_NmousePos, uint64_t hd, int x, int y) {
     if (!nm_live(hd)) return hd == 0;
     pthread_mutex_lock(&g_nm_mu); nm_writeback(&g_nm, x, y); pthread_mutex_unlock(&g_nm_mu);   // the game writes its pointer back every frame: where the next read's step starts
     return true;
 }
 // The state of one pointer (Nintendo Switch 2 Welcome Tour reads it, main+0x253b2c; the SDK's own opens the hid service): with no device, none, also for the merged handle
-HLE_FORCE("_ZN2nn3hid14GetNmouseStateEPNS0_11NmouseStateENS0_12NmouseHandleE", "mouse state: none (no device)", bool, h_hid_NmouseState, void *out, uint64_t hd) { (void)out; (void)hd; return false; }
-HLE_FORCE("_ZN2nn3hid13GetNpadIdTypeEPjNS0_12NmouseHandleE", "mouse's controller: none (no device)", bool, h_hid_NmouseNpad, uint32_t *out, uint64_t hd) { (void)out; (void)hd; return false; }
+HLE_FORCE("_ZN2nn3hid14GetNmouseStateEPNS0_11NmouseStateENS0_12NmouseHandleE", "one sample from the touch mouse", bool, h_hid_NmouseState, void *out, uint64_t hd) {
+    int count = 0;
+    if (out) h_hid_NmouseStates(&count, out, 1, hd);
+    return count == 1;
+}
+HLE_FORCE("_ZN2nn3hid13GetNpadIdTypeEPjNS0_12NmouseHandleE", "right mouse belongs to player one", bool, h_hid_NmouseNpad, uint32_t *out, uint64_t hd) {
+    if (!out || hd != NM_JC_HANDLE || !nm_live(hd)) return false;
+    *out = 0;
+    return true;
+}
 // The system setting for the mouse pointer's speed (System Settings, Mouse): the default, 1. The SDK's own connects to the hid service, which the host does not serve: Nintendo
 // Switch 2 Welcome Tour aborted on it (Result 0xe15, sdk+0x65cfdc in v262144) right after its graphics came up
 HLE_FORCE("_ZN2nn3hid25GetMousePointerSpeedScaleEv", "mouse pointer speed setting: the default, 1.0", float, h_hid_MouseSpeed, void) { return 1.0f; }

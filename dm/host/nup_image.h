@@ -5,6 +5,9 @@
 // addon/<16 hex digits>; with none, the highest-version update's RomFS, else the base's. The host's own add-on mounts use "aoc/<index>": the addon
 // package whose title ID's low 12 bits are the index (pack_android.py's index, tid - application - 0x1000).
 //
+// A file with several base packages holds a program a base (a Switch 2 Edition beside the original game): "program<n>/<selector>" names program n's, n the low
+// nibble of the package's title ID, and a selector without it program 0's (android/NUP.md "Programs"), as in an NX archive (nx_image.h). Add-ons are of every program.
+//
 // Files: a raw file (codec 0) is an image entry like a DMROMFS1 file (a = its extent's offset in the .nup, b = its size) and is read with pread.
 // A zstd file (codec 1, one frame for the whole file) has IMG_ENT_ZSTD set, a = its index in the image's nup_z table; it is decompressed whole
 // into memory when the game opens it and kept while it is open, then in a small least-recently-used cache (DM_NUP_CACHE_MB, default 128: memory is tight on the phone, MKW runs with under 700 MB free, and a file decompresses again in milliseconds).
@@ -71,7 +74,8 @@ static int nx_lz4(const uint8_t *src, size_t sn, uint8_t *dst, size_t dn);
 static int nup_lz4b_read(romfs_img *m, uint64_t index, uint64_t off, void *dst, size_t size) {
     const nup_aux *aux = m->aux;
     const nup_z *z = &aux->z[index];
-    uint8_t h[16], offsets[16];
+    uint8_t h[16];
+    uint64_t offsets[65], window = 0, limit = 0;
     if (!size) return 1;
     if (off >= z->size || size > z->size - off) return 0;
     if (z->stored < sizeof h || !romfs_image_read(m->fd, h, sizeof h, (off_t)z->off)) return 0;
@@ -91,9 +95,16 @@ static int nup_lz4b_read(romfs_img *m, uint64_t index, uint64_t off, void *dst, 
         uint64_t i = off / block_size, inside = off % block_size;
         uint64_t raw = z->size - i * block_size;
         if (raw > block_size) raw = block_size;
-        if (!romfs_image_read(m->fd, offsets, sizeof offsets, (off_t)(z->off + 16 + 8 * i))) goto done;
-        uint64_t start, end;
-        memcpy(&start, offsets, 8); memcpy(&end, offsets + 8, 8);
+        // Adjacent blocks share an endpoint. Read only the requested span, in bounded windows.
+        if (i >= limit) {
+            uint64_t blocks = (off + size - 1) / block_size - i + 1;
+            if (blocks > 64) blocks = 64;
+            if (!romfs_image_read(m->fd, offsets, (blocks + 1) * sizeof *offsets,
+                                  (off_t)(z->off + 16 + 8 * i))) goto done;
+            window = i;
+            limit = i + blocks;
+        }
+        uint64_t start = offsets[i - window], end = offsets[i - window + 1];
         if (start < table || end <= start || end > z->stored || end - start > raw) goto done;
         size_t take = raw - inside < size ? (size_t)(raw - inside) : size;
         if (!scratch && !(scratch = malloc(2 * block_size))) goto done;
@@ -236,7 +247,7 @@ static romfs_img *nup_image_open(const char *spec, char *why, size_t wn) {
         if (!nsp_toc_build(fd, (uint64_t)st.st_size, &toc, &toc_size, &npk, why, wn)) { e = EINVAL; goto bad; }
         blob = 0; fsize = (uint64_t)st.st_size;
     } else {
-    if (hsize < 0x80 || toc_off != hsize || blob % 16 || toc_size < 0x30 || toc_size > (1ull << 31) || blob < toc_off + toc_size || fsize != (uint64_t)st.st_size)
+    if (hsize < 0x80 || toc_off < hsize || blob < hsize || blob > fsize || blob % 16 || toc_size < 0x30 || toc_size > (1ull << 31) || toc_off > fsize || toc_size > fsize - toc_off || fsize != (uint64_t)st.st_size)
         NUP_BAD("superblock sizes do not match the file (copied in part?)");
     if (sflags) NUP_BAD("unknown superblock flags %#x", sflags);
     if (!npk) NUP_BAD("no packages");
@@ -257,6 +268,29 @@ static romfs_img *nup_image_open(const char *spec, char *why, size_t wn) {
     // The package
     nup_dirs dirs = {toc + o_dir, toc + o_kids, pool, nd, nkids, pool_size};
     int64_t pick = -1; uint32_t best_ver = 0, root = NUP_NONE; int want_kind = -1; uint64_t want_tid = 0; uint32_t want_ver = 0; int aoc = -1;
+    int prog = 0, nbase = 0;   // the program asked for, and the base packages: with one, every package is of program 0 whatever its title ID
+    if (!strncmp(sel, "program", 7) && sel[7] >= '0' && sel[7] <= '9') {
+        char *end; long v = strtol(sel + 7, &end, 10);
+        if (*end != '/' || !end[1] || v > 15 || (sel[7] == '0' && end != sel + 8)) NUP_BAD("unknown selector \"%s\" (program<n>/ goes before base, update/<version> or addon/<title ID>)", sel);
+        prog = (int)v; memmove(sel, end + 1, strlen(end + 1) + 1);
+    }
+    for (uint32_t i = 0; i < npk; i++) nbase += toc[o_pk + 0x40ull * i + 0x18] == 0;
+    if (nbase > 1) {   // as nup.py _programs: bases of one game, an index each, program 0 among them, and every update of one of them
+        uint64_t app = 0; uint32_t have = 0;
+        for (uint32_t i = 0; i < npk; i++) {
+            const uint8_t *p = toc + o_pk + 0x40ull * i; if (p[0x18] != 0) continue;
+            uint64_t tid = nup_u64(p), a = tid & 0x00fffffffffffff0ull; uint32_t bit = 1u << (tid & 0xf);
+            if (have && a != app) NUP_BAD("base packages of more than one game");
+            if (have & bit) NUP_BAD("more than one base package of program %u", (unsigned)(tid & 0xf));
+            app = a; have |= bit;
+        }
+        if (!(have & 1)) NUP_BAD("%d base packages, none of them of program 0", nbase);
+        for (uint32_t i = 0; i < npk; i++) {
+            const uint8_t *p = toc + o_pk + 0x40ull * i; uint64_t tid = nup_u64(p);
+            if (p[0x18] == 1 && ((tid & 0x00fffffffffffff0ull) != app || !(have & 1u << (tid & 0xf)))) NUP_BAD("package %u (%016llX) is of none of the base packages", i, (unsigned long long)tid);
+        }
+        if (!(have & 1u << prog)) NUP_BAD("the file has no program %d", prog);
+    } else if (prog) NUP_BAD("the file holds one program: no program %d", prog);
     if (!sel[0]) want_kind = -2;   // the highest-version update, else the base
     else if (!strcmp(sel, "base")) want_kind = 0;
     else if (!strncmp(sel, "update/", 7) && sel[7] && strspn(sel + 7, "0123456789") == strlen(sel + 7)) { want_kind = 1; want_ver = (uint32_t)strtoul(sel + 7, NULL, 10); }
@@ -266,6 +300,7 @@ static romfs_img *nup_image_open(const char *spec, char *why, size_t wn) {
     for (uint32_t i = 0; i < npk; i++) {
         const uint8_t *p = toc + o_pk + 0x40ull * i; uint8_t kind = p[0x18];
         if (kind >= 5) NUP_BAD("package %u: unknown kind %u", i, kind);
+        if (nbase > 1 && kind <= 1 && (int)(p[0] & 0xf) != prog) continue;   // another program's
         uint32_t romfs = nup_u32(p + 0x10);
         if (romfs == NUP_NONE && kind <= 1) romfs = nup_program_romfs(&dirs, nup_u32(p + 8), nup_u32(p + 12));
         if (romfs == NUP_NONE) continue;
@@ -306,6 +341,7 @@ static romfs_img *nup_image_open(const char *spec, char *why, size_t wn) {
                   uint64_t size = nup_u64(r + 8), xo = nup_u64(r + 0x10), xs = nup_u64(r + 0x18); uint8_t codec = r[0x40];
                   if (codec > 2) NUP_BAD("unknown codec %u", codec);
                   if (size && (xo < blob || (xo % 16 && !nsp) || xs > fsize - xo || xo > fsize)) NUP_BAD("a file's extent is out of bounds");
+                  if (!nsp && xs && xo < toc_off + toc_size && xo + xs > toc_off) NUP_BAD("a file overlaps the TOC");
                   if (!codec && xs != size) NUP_BAD("a raw file's extent is not its size");
                   if (codec) { if (!xs || !size || r[0x41]) NUP_BAD("an invalid compressed extent"); nz++; }
               }

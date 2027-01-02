@@ -6,13 +6,19 @@
 // numbers from 0), so about three quarters of its bytes go. Ported from plumber-racer-2 (MIT, copyright seedds: nvn_mtl.m tex_soft, tex_soft_level, soft_harden), where it
 // made Mario Kart World's race fit an iPhone 18 Pro. A candidate: a packaged layout (content from the game's files), 2D or 2D array, single-sampled, not linear, not in a
 // sparse virtual pool (those follow the game's mappings: sparse_base), three levels or more, at least 512 texels on its long side and 256 on its short one, and a
-// block-compressed format (block width 2 or more). A texture the game copies from, or copies into at its finest level, goes whole for good (vksoft_set, keyed by its storage:
+// block-compressed format (block width 2 or more). A texture the game copies from or writes at an omitted level goes whole for good (vksoft_set, keyed by its storage:
 // the game copies source textures into its terrain arrays, and with that copy skipped Mario Kart World's road was purple)
 #ifndef VKA_SOFT_H
 #define VKA_SOFT_H
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+
+// Only drop a prefix when the entire sampled suffix is resident.
+// A fallback view of the last incomplete level is insufficient evidence.
+static inline int vksoft_drop_prefix(uint32_t first, uint32_t complete, uint32_t levels, uint32_t layers) {
+    return layers > 1 && first < complete && complete < levels;
+}
 
 typedef struct {
     uint32_t w, h, levels, samples, block_w;

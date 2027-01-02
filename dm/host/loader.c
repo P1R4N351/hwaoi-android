@@ -175,23 +175,34 @@ int dm_sdk_modules(module_t **out, int max) {
 
 // SDK major version, from the version string the SDK's libraries keep in the SDK modules' read-only data ("NintendoSDK_nnSdk-10_4_0"; SDK 12 spells it NintendoSdk_;
 // Switch 2 SDKs name a variant first: "NintendoSdk_nnSdk-Generic_20_5_19", Donkey Kong Bananza).
-// Behaviour that follows the SDK version is decided by it (the NVN API version, the shared-font layout), not by the game profile. 0 = no SDK module or no version string
+// Behaviour that follows the SDK version is decided by it (the NVN API version, the shared-font layout), not by the game profile. -1 = no SDK module or no version string
 int dm_sdk_major(void) {
-    static int major = -1;
-    if (major >= 0) return major;
-    major = 0;
+    static int major = -2;
+    if (major != -2) return major;
+    major = -1;
     module_t *ms[16]; int nms = dm_sdk_modules(ms, 16);
-    for (int i = 0; i < nms && !major; i++) {
+    for (int i = 0; i < nms && major < 0; i++) {
         const char *b = (const char *)ms[i]->base + ms[i]->ro_off, *e = (const char *)ms[i]->base + ms[i]->key_page_off;   // read-only data, data and bss
         for (const char *p = b; (p = memmem(p, (size_t)(e - p), "_nnSdk-", 7)); p += 7) {
             if (p - b < 11 || strncasecmp(p - 11, "NintendoSDK", 11)) continue;
             const char *v = p + 7;
             while (v < e && ((*v >= 'A' && *v <= 'Z') || (*v >= 'a' && *v <= 'z'))) v++;   // a variant name ("Generic") and its '_'
             if (v > p + 7 && v < e && *v == '_') v++;
-            if (v < e && *v >= '0' && *v <= '9') { major = atoi(v); LOG("sdk: NintendoSDK nnSdk-%.20s (major %d, in %s)", p + 7, major, ms[i]->name); break; }
+            if (v == e || *v < '0' || *v > '9') continue;
+            int value = 0;
+            while (v < e && *v >= '0' && *v <= '9') {
+                int digit = *v++ - '0';
+                if (value > (INT_MAX - digit) / 10) { value = -1; break; }
+                value = value * 10 + digit;
+            }
+            if (value < 0) continue;
+            major = value;
+            int len = e - (p + 7) < 20 ? (int)(e - (p + 7)) : 20;
+            LOG("sdk: NintendoSDK nnSdk-%.*s (major %d, in %s)", len, p + 7, major, ms[i]->name);
+            break;
         }
     }
-    if (!major) LOG("[RED] sdk: no SDK version string in the SDK modules; SDK-dependent behaviour takes the newer SDKs' side");
+    if (major < 0) LOG("[RED] sdk: no SDK version string in the SDK modules; SDK-dependent behaviour takes the newer SDKs' side");
     return major;
 }
 
@@ -366,6 +377,15 @@ static void force_init(void) {
     g_force_hits = calloc(g_nforce + 1, sizeof *g_force_hits);
     unsigned cap = 16; while (cap < g_nforce * 2) cap <<= 1;
     g_fidx = calloc(cap, sizeof *g_fidx); g_fmask = cap - 1;
+    for (unsigned i = 0; i < g_nforce; i++) {
+        if (!g_force[i].original) continue;
+        *g_force[i].original = NULL;
+        for (int j = 0; j < g_nloaded; j++) {
+            module_t *m = g_loaded[j];
+            const Elf64_Sym *s = module_find_export(m, g_force[i].name);
+            if (s) { *g_force[i].original = m->base + s->st_value; break; }
+        }
+    }
     for (unsigned i = 0; i < g_nforce; i++)   // insertion doubles as the duplicate check (a wrong list must still fail loudly, at once)
         for (unsigned j = sym_hash(g_force[i].name) & g_fmask;; j = (j + 1) & g_fmask) {
             if (!g_fidx[j]) { g_fidx[j] = i + 1; break; }
@@ -377,6 +397,7 @@ static void *force_lookup(const char *name) {
     for (unsigned j = sym_hash(name) & g_fmask; g_fidx[j]; j = (j + 1) & g_fmask) {
         unsigned i = g_fidx[j] - 1;
         if (!strcmp(g_force[i].name, name)) {
+            if (g_force[i].original && !*g_force[i].original) return NULL;
             if (!g_force_hits[i]++ && g_flag.imports) LOG("force %s  (%s)", name, g_force[i].why);
             void *hlecount_wrap(const char *, const char *, void *); return hlecount_wrap("FORCE", name, g_force[i].fn);   // A counting stub when DM_HLECOUNT is set
         }

@@ -3777,6 +3777,16 @@ def ue3_wrapped(head):
     return 0x1000 <= block_size <= 0x200000 and not (block_size & (block_size - 1)) and 0 < stored <= raw
 
 
+def ue3_compressed(blk, size, is_zlib):
+    # A package compression flag can outlive the codec. Recognize LZO1X by
+    # its end marker AND a complete decode of exactly the advertised length.
+    import forge
+    decoded = forge.probe_lzo1x(blk, size)
+    if decoded is not None:
+        return decoded
+    return zlib.decompress(blk) if is_zlib else oodle(blk, size)
+
+
 def ue3_body(d, label):
     """An Unreal Engine 3 package with its compressed chunks decoded: the summary, then chunks, each {tag, u32 block size, u32 compressed and raw size of the chunk, then per block a u32
     compressed and raw size} and the blocks (Batman: Arkham Knight: blocks of 0x20000 bytes, Oodle Mermaid, 8C 0A; a block stored whole has its two sizes equal). Zlib blocks are inflated here,
@@ -3820,9 +3830,9 @@ def ue3_body(d, label):
                 if candidate.startswith(UE3_LZ4_PACKAGE):
                     decoded = candidate
                 else:
-                    decoded = zlib.decompress(blk) if is_zlib else oodle(blk, u)
+                    decoded = ue3_compressed(blk, u, is_zlib)
             else:
-                decoded = zlib.decompress(blk) if is_zlib else oodle(blk, u)
+                decoded = ue3_compressed(blk, u, is_zlib)
             if i == 0 and k == 0:
                 use_lz4 = decoded.startswith(UE3_LZ4_PACKAGE)
             if len(decoded) != u: red(f'{label}: chunk at {i:#x} block {k} decoded to {len(decoded)} bytes, expected {u}')
@@ -4395,7 +4405,7 @@ UNITY_NVN2_HEADER = '<37i'
 COMMON, TREES = None, {}   # Unity common strings and borrowed type trees (given when the pool starts)
 ZDICTS, _ZD = {}, {}       # zstd dictionaries by ID (given when the pool starts) and their digested form in this process
 
-LARGE_FILE = int(os.environ.get('DM_SPLIT_LARGE', 256 << 20))   # bytes: a file read whole at least this large is read by one pool worker at a time (scan_file_in)
+LARGE_FILE = int(os.environ.get('DM_SPLIT_LARGE', 256 << 20))   # bytes: threshold for mapping and sharing the large-file scan budget
 LARGE_LOCK = None   # the pool's lock for such files; None in this process (InProcess runs one job at a time)
 
 def _pool_init(common, trees, zdicts={}, large_lock=None):
@@ -4914,7 +4924,7 @@ def scan_blob(d, label, out, depth=0, left=None):
         if left is None: n = NEST * sum(len(member) for _, member in members); left = ([n], [n])
         for nm, member in members: scan_blob(member, label + nm, out, depth + 1, left)
         return
-    if d[:4] in (b'HCPS', b'xbc1', b'DRSM', b'DMPA', b'DMXM') or d[:8] == b'cmp\0zlib':
+    if d[:4] in (b'HCPS', b'xbc1', b'DRSM', b'DMPA', b'DMXM', b'XEFB') or d[:8] == b'cmp\0zlib':
         monolith_shaders(d, label, out)
         return
     if d[:8] == PACX4:   # LZ4 chunks: as with Yaz0, the budget counts decoded bytes
@@ -5036,7 +5046,7 @@ SINGLE_STAGE = (vc2k.TAG, '#RDHS5@', '#SDC@', '#CPCK', '#NVN@', '#NNDXDHSC', '#G
 # (Advance Wars 1+2: Re-Boot Camp's Bink shaders, raw_shaders), which no file pairs; YEBIS's effect file (tfxo_shaders); and Sumo's Ninty_NX descriptors and NVNsh records, one stage
 # each (Team Sonic Racing: 2,116 vertex and 2,399 pixel programs, sumo_shaders); and Scimitar's material templates (forge_shaders v25/v27/v31): Assassin's Creed II binds its vertex and pixel
 # programs apart (BindProgram stage bits) and pairs them at draw time, so without the cover 8 pairs failed to link, the Ubisoft logo movie's among them (a black screen with its sound)
-def separable_pairs(keys):
+def separable_pairs(keys, *, legacy=False):
     """Single-stage programs (13 Sentinels: each GLSLC output becomes a program with one stage, and BindProgram's stage bits combine vertex and pixel programs per draw; Unreal combines its shaders per draw
     from the pipeline state) have their real pairs only at draw time. vs_pad uses only the union of the locations the paired pixel shaders read, so every single-stage vertex shader is paired with
     a "cover": the fewest pixel shaders whose read locations together equal those of all pixel shaders (greedy, ties go to the smaller key); padded that way, a vertex shader links with any pixel shader.
@@ -5044,7 +5054,14 @@ def separable_pairs(keys):
     single = [v for v in keys if keys[v][1] == 'vs' and any(s in keys[v][0] for s in SINGLE_STAGE) and '#var' not in keys[v][0]]   # '#var': a GLSLC output of several stages (glslc_program)
     if not single: return set(), []
     pixels = {k: v for k, v in keys.items() if v[1] == 'ps'}
-    cover = stage_input_cover(pixels)
+    if legacy:
+        # Older profiles read every input mask at the NVN offset, even for NVN2.
+        # Reproduce that layout for comparison only. Short NVN2 records cannot have used it.
+        if not any(nvn2_ctl(v[2]) for v in pixels.values()) or any(len(v[3]) < 0x68 for v in pixels.values()):
+            return set(), []
+        cover = pixel_input_cover({k: v[3] for k, v in pixels.items()})
+    else:
+        cover = stage_input_cover(pixels)
     return {(v, p) for v in single for p in cover}, cover
 
 def bnsh_cover_pairs(keys, paired, mesh_pairs):
@@ -5782,7 +5799,7 @@ def scan_file_in(args):
     if head[:8] == DBX:   # DrinkBox's shader container (shaders.dat.nx): one whole-file format, blocks self-checking
         with open(path, 'rb') as f: found += dbx_shaders(f.read(), '/' + rel)
         return rel, uniq_keys(found), var_pairs(found), trees
-    # a file read whole: one of LARGE_FILE bytes or more is read by one worker at a time (LARGE_LOCK). Orbitals Deluxe Edition has a 6.4 GB IoStore container and
+    # Bound simultaneous whole-file scans. Orbitals Deluxe Edition has a 6.4 GB IoStore container and
     # 0.1 to 0.9 GB videos; with every worker holding one, its full scan ran a 32 GB PC out of memory. Their shader markers occur in them by chance, so they are read
     if head[:4] == FALCOM_PKA:
         falcom_pka_shaders(path, rel, falcom_pka_index(path, '/' + rel), found)
@@ -5800,11 +5817,16 @@ def scan_file_in(args):
                     if entries is not None:
                         falcom_pkg_shaders(d, entries, '/' + rel, found)
                         return rel, uniq_keys(found), var_pairs(found), trees
-    large = head[:4] != ZSTD_MAGIC and LARGE_LOCK is not None and os.path.getsize(path) >= LARGE_FILE
-    if large: LARGE_LOCK.acquire()
+    lock = LARGE_LOCK
+    if lock is None or head[:4] == ZSTD_MAGIC or (size := os.path.getsize(path)) < LARGE_FILE:
+        return scan_whole(path, rel, head, found, trees, job=args)
+    if isinstance(lock, ScanBudget):
+        # A compressed file's length does not bound its decoded contents.
+        lock.acquire(None if head.startswith((b'UnityFS\0', b'\x1f\x8b\x08')) else size)
+    else:
+        lock.acquire()
     try: return scan_whole(path, rel, head, found, trees, job=args)
-    finally:
-        if large: LARGE_LOCK.release()
+    finally: lock.release()
 
 def copy_zstd(stream, spool, path, limit):
     while block := stream.read(1 << 20):
@@ -5907,8 +5929,9 @@ def scan_whole_data(path, rel, head, found, trees, d, job):
     # DRSM model streams contain several embedded XBC1 resources; DMPA model
     # packages (.wimdo) keep plain HCPS programs beside the model (18 of
     # Xenoblade DE's, the only copy of 14 shaders its Switch 2 Edition's
-    # prologue draws with).
-    if d[:4] in (b'HCPS', b'xbc1', b'DRSM', b'DMPA', b'DMXM') or d[:8] in (b'cmp\0zlib', DBX):
+    # prologue draws with). XEFB effect packs (.wiefb) are mostly one XBC1 stream,
+    # but some are stored plain, their HCPS programs beside the textures.
+    if d[:4] in (b'HCPS', b'xbc1', b'DRSM', b'DMPA', b'DMXM', b'XEFB') or d[:8] in (b'cmp\0zlib', DBX):
         scan_blob(d, '/' + rel, found)
         return rel, uniq_keys(found), var_pairs(found), trees
     if d[:8] == VPAK or d[:4] == b'RYHP' or d[8:12] == GFX_MAGIC:
@@ -6073,9 +6096,10 @@ class Interpreters:
         try:
             from concurrent import interpreters as ci
             self.jobs, self.results, self.large, self.stop = (ci.create_queue() for _ in range(4))
-            self.large.put(1)
+            budget = scan_budget(self.n)
+            self.large.put((budget, budget))
             # rescue() can be reading a whole file while workers scan the next batch.
-            _pool_init(*self.init, Token(self.large))
+            _pool_init(*self.init, ScanBudget(self.large))
             global _OODLE_TURN
             _OODLE_TURN = os.pipe(); os.write(_OODLE_TURN[1], b'x')
             env, argv, path = json.dumps(dict(os.environ)), json.dumps(sys.argv), json.dumps([os.path.dirname(os.path.abspath(__file__)), *sys.path])
@@ -6152,17 +6176,41 @@ def rescue(todo, results):
 
 PROGRESS = [0.0]   # when the last progress line was printed (time.monotonic)
 
-class Token:
-    """A lock shared by the worker interpreters: a queue that holds one item while it is free"""
-    def __init__(self, q): self.q = q
-    def acquire(self):
-        from concurrent.interpreters import QueueEmpty
+def scan_budget(workers):
+    """Bytes of concurrent large reads, after reserving the ordinary worker footprints."""
+    free = available_mib()
+    spare = 0 if free is None else free - 1024 - workers * 512
+    # Leave most spare RAM for decoded data and the publisher. A single
+    # oversized file can still run exclusively, even with no memory estimate.
+    if spare <= 0: return 1
+    return max(1, min(1024, spare // 4)) << 20
+
+
+class ScanBudget:
+    """The queue holds (remaining, total) bytes. Take an entire reservation atomically."""
+    def __init__(self, q):
+        self.q = q
+        self.held = 0
+
+    def acquire(self, size=None):
         while True:
-            try: self.q.get_nowait(); return
-            except QueueEmpty:
-                if STOPPED and STOPPED(): raise KeyboardInterrupt from None
-                time.sleep(0.01)
-    def release(self): self.q.put(1)
+            if STOPPED and STOPPED(): raise KeyboardInterrupt
+            free, total = self.q.get()
+            # At most two readers including a parent retry. A smaller budget
+            # than one file gives that file exclusive access.
+            need = total if size is None else min(total, max(size, total // 2))
+            # The budget is from the pool's start, and other apps and the scan's own results use memory since: beside another reader, look again
+            if need <= free and (free == total or (now := available_mib()) is None or now >= 1024 + (need >> 20)):
+                self.held = need
+                self.q.put((free - need, total))
+                return
+            self.q.put((free, total))
+            time.sleep(0.01)
+
+    def release(self):
+        free, total = self.q.get()
+        self.q.put((free + self.held, total))
+        self.held = 0
 
 def worker_lz4():
     """python-lz4 for a worker interpreter, which cannot load its modules (they do not support sub-interpreters): lz4.block.decompress and LZ4BlockError, all the readers
@@ -6200,7 +6248,7 @@ def serve(init, jobs, results, large, stop, turn):
     global STOPPED, AT, _OODLE_TURN
     from concurrent.interpreters import QueueEmpty
     STOPPED, AT, _OODLE_TURN = (lambda: not stop.empty()), (0, 0), turn
-    _pool_init(*pickle.loads(init), Token(large))
+    _pool_init(*pickle.loads(init), ScanBudget(large))
     try: worker_lz4()
     except Exception: pass
     out = sys.stdout = sys.stderr = Lines(results)
@@ -6221,11 +6269,16 @@ def serve(init, jobs, results, large, stop, turn):
         except KeyboardInterrupt: pass   # the parent stopped: it raised its own
         finally: retire_archives()
 
+def available_mib():
+    try:
+        with open('/proc/meminfo') as f: return next(int(ln.split()[1]) >> 10 for ln in f if ln.startswith('MemAvailable:'))
+    except (OSError, StopIteration, ValueError, IndexError): return None
+
+
 def split_workers(J):
     """The worker interpreters of an Android split: J, fewer when memory is short (each holds the tools, the archive's index and the file in hand)"""
-    try:
-        with open('/proc/meminfo') as f: free = next(int(ln.split()[1]) >> 10 for ln in f if ln.startswith('MemAvailable'))
-    except (OSError, StopIteration, ValueError): return J
+    free = available_mib()
+    if free is None: return J
     return max(1, min(J, (free - 1024) // 512))
 
 def pool(J, common, trees, zdicts):
@@ -6718,6 +6771,7 @@ def split_main():
                     out = None; why = 'the targeted scan ' + why
                     if failed:
                         with open(failed, 'w') as f: f.write(dg + '\n')
+                elif out is not None and out.get('legacy_cover'): print('targeted split: matched the legacy single-stage input cover, keeping the current cover', flush=True)
                 elif version: print(f'targeted split: its tables match the profile for {version}', flush=True)
                 else: print('targeted split: its tables are the profile\'s, byte for byte', flush=True)
         if out is None: print(f'targeted split: not taken, {why}: every file is scanned', flush=True)
@@ -6765,9 +6819,18 @@ def dump_addons(dump):
     import pack_dump
     try: app, _, dlc = pack_dump.scan(pack_dump.Path(dump))
     except pack_dump.Error as e: red(f'DM_SPLIT_DUMP: {e}')
+    app = split_program(app)
     roots = [str(r) for r in pack_dump.split_addons(app, dlc)]
     if roots: print(f'split: program {app:016X} keeps shaders in its application\'s add-ons: {", ".join(roots)}', flush=True)
     return roots
+
+def split_program(app):
+    """The program this split is of: DM_GAME's when it is another program of the dump's application app (scan() names program 0 of a dump that also holds a
+    Switch 2 Edition's program 1), else app"""
+    try: want = int(os.environ.get('DM_GAME', ''), 16)
+    except ValueError: return app
+    import pack_dump   # pyright: ignore[reportMissingImports]   # in scripts/, which dump_addons puts on sys.path
+    return want if (want ^ app) & pack_dump.TITLE_NUMBER & ~0xFF == 0 else app
 
 class Fallback(Exception): pass   # the targeted scan cannot give the full scan's outputs (split_tables)
 
@@ -6880,6 +6943,12 @@ def matches_legacy_pairs(expected, current, mesh_pairs):
     extra = [f'{a}\t{b}' for a, b, kind in mesh_pairs if kind == 'mesh']
     return bool(extra) and expected == sorted(current + extra)
 
+def matches_legacy_cover(expected, t):
+    """Keep every explicit variation, including those also generated by the current cover."""
+    if t.get('explicit_pairs') is None: return False
+    legacy, cover = separable_pairs(t['keys'], legacy=True)
+    return bool(cover) and expected == [f'{v}\t{p}' for v, p in sorted(t['explicit_pairs'] | legacy)]
+
 def split_digest(tables):
     """SHA-256 of four fixed-size SHA-256 digests, in map, facts, pairs, PSO order."""
     return hashlib.sha256(b''.join(hashlib.sha256(data).digest() for data in tables)).hexdigest()
@@ -6918,6 +6987,9 @@ def profile_differs(t, pairsout, psopairsout, version=None):
         expected, current = tables_data(want), tables_data(text)
         if expected == current: continue
         if version and name == 'shader_map.tsv' and version_map_rows(expected) == version_map_rows(current): continue
+        if name == 'shader_pairs.tsv' and matches_legacy_cover(expected, t):
+            t['legacy_cover'] = True
+            continue
         if name == 'shader_pairs.tsv' and matches_legacy_pairs(expected, current, t['mesh_pairs']):
             print('targeted split: compared the legacy pair table including the scanned mesh-to-pixel pairs', flush=True)
             continue
@@ -7064,7 +7136,9 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
     mesh_pairs = {x for x in pairs if x[2:] in (('mesh',), ('task',))}; pairs -= mesh_pairs
     prog = {(a, b) for a, b, *t in pairs if t} - pairs; pairs = {x for x in pairs if len(x) == 2}
     padding = bnsh_cover_pairs(keys, pairs | prog, mesh_pairs)
-    sp, cover = separable_pairs(keys); pairs |= sp
+    sp, cover = separable_pairs(keys)
+    explicit_pairs = pairs if targeted and cover else None
+    if sp: pairs = pairs | sp
     padding -= pairs
     if cover: print(f'single-stage programs: {len({v for v, _ in sp}):,} vertex shaders are paired with a cover of {len(cover)} pixel shader(s) ({" ".join(cover)})')
     order = sorted(keys, key=lambda k: (group(keys[k][0]), keys[k][0], k))   # the same input gives byte-identical output
@@ -7111,7 +7185,7 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
                + f'; compute shader answers {len(facts)} rows')
     tfiles = ('# kind: evidence  the RomFS files the split found shaders in, first appearances or not (generated by dm/gfx/tools/shader_split.py with DM_SPLIT_FILES, do not edit): '
               'the targeted split reads these and the files shader_map.tsv names\n' + ''.join(r + '\n' for r in holding))
-    return {'keys': keys, 'rt': rt, 'order': order, 'rows': rows, 'map': tmap, 'facts': tfacts, 'pairs': tpairs, 'pso': tpso, 'geo': tgeo, 'files': tfiles, 'mesh_pairs': mesh_pairs, 'npairs': len(pairs), 'bad': bad, 'summary': summary}
+    return {'explicit_pairs': explicit_pairs, 'keys': keys, 'rt': rt, 'order': order, 'rows': rows, 'map': tmap, 'facts': tfacts, 'pairs': tpairs, 'pso': tpso, 'geo': tgeo, 'files': tfiles, 'mesh_pairs': mesh_pairs, 'npairs': len(pairs), 'bad': bad, 'summary': summary}
 
 def write_package_records(pkg, keys, rows, order):
     """Write the sorted records and close all writers before the next source group."""

@@ -373,9 +373,7 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
 
     struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
     float dt_ms = F.last.tv_sec ? (float)((now.tv_sec - F.last.tv_sec) * 1e3 + (now.tv_nsec - F.last.tv_nsec) / 1e6) : 1000.f / 30;
-    F.last = now;
     const int first = F.first, reset = first || o->reset || dt_ms > 250.f || VKA_ENV("DM_VK_FSR3_RESET", 0);
-    F.first = 0;
 
     // Constants as fsr3upscalerDispatch computes them. The jitter is the game's (input pixels), the motion vector scale the game's (DLSS's: to input pixels);
     // DM_VK_FSR3_JX / _JY / _MX / _MY multiply them (sign checks)
@@ -393,16 +391,15 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
     memcpy(k.previous_jitter, first ? k.jitter : F.prev_jitter, 8);
     k.motion_vector_scale[0] = o->mv[0] * VKA_ENVF("DM_VK_FSR3_MX", 1) / rw; k.motion_vector_scale[1] = o->mv[1] * VKA_ENVF("DM_VK_FSR3_MY", 1) / rh;
     k.downscale_factor[0] = (float)rw / uw; k.downscale_factor[1] = (float)rh / uh;
-    float ratio = (float)uw / rw, phases = (float)(int)(8.f * ratio * ratio);
-    if (reset || F.phase_count == 0) F.phase_count = phases;
-    else if (phases > F.phase_count) F.phase_count += 1;
-    else if (phases < F.phase_count) F.phase_count -= 1;
-    k.jitter_phase_count = F.phase_count;
+    float ratio = (float)uw / rw, phases = (float)(int)(8.f * ratio * ratio), next_phase = F.phase_count;
+    if (reset || next_phase == 0) next_phase = phases;
+    else if (phases > next_phase) next_phase += 1;
+    else if (phases < next_phase) next_phase -= 1;
+    k.jitter_phase_count = next_phase;
     k.delta_time = dt_ms / 1000.f > 1 ? 1 : dt_ms < 0 ? 0 : dt_ms / 1000.f;
     k.delta_pre_exposure = 1; k.view_space_to_meters = 1;
-    F.frame_index = reset ? 0 : F.frame_index + 1; k.frame_index = F.frame_index;
+    float next_frame = reset ? 0.f : F.frame_index + 1.f; k.frame_index = next_frame;
     k.velocity_factor = 1; k.reactiveness_scale = 1; k.shading_change_scale = 1; k.accumulation_added_per_frame = 1.f / 3; k.min_disocclusion_accumulation = -1.f / 3;
-    memcpy(F.prev_rs, k.render_size, 8); memcpy(F.prev_us, k.upscale_size, 8); memcpy(F.prev_jitter, k.jitter, 8);
     static int logged;
     if (logged < 3) { logged++; VLOG("FSR 3.1 evaluation: %ux%u -> %ux%u, jitter %.3f %.3f, motion scale %.1f %.1f, reset %u, depth format %d, motion format %d",
                                      rw, rh, uw, uh, o->jitter[0], o->jitter[1], o->mv[0], o->mv[1], o->reset, depth->f.vk, motion->f.vk); }
@@ -463,8 +460,10 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
     vka_barrier(cb);
     if (!vka_dlss_scale_alpha(cb, direct ? vout : R->out.view, 0, 0, (int)uw, (int)uh, uw, uh,
                               vcol, k.jitter[0], k.jitter[1], (int)rw, (int)rh, rw, rh,
-                              dst, 0, d->xoffset, d->yoffset, (int)ow, (int)oh, enc)) { F.parity = q; return 0; }
+                              dst, 0, d->xoffset, d->yoffset, (int)ow, (int)oh, enc)) return 0;
     vka_barrier(cb);
+    F.last = now; F.first = 0; F.phase_count = next_phase; F.frame_index = next_frame;
+    memcpy(F.prev_rs, k.render_size, 8); memcpy(F.prev_us, k.upscale_size, 8); memcpy(F.prev_jitter, k.jitter, 8);
     F.parity = q;
     static int noted; if (!noted++) VLOG("DLSS replaced by FSR 3.1: %ux%u -> %ux%u%s, sharpening %s", rw, rh, uw, uh, enc ? " (then sRGB-encoded into the output)" : scaled ? " (then a linear blit to the output)" : "", sharpen ? "on" : "off");
     return 1;

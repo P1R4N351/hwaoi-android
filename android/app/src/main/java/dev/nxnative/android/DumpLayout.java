@@ -139,7 +139,7 @@ final class DumpLayout {
      * newest version that has its exefs/main.npdm, an update's, else the base's. Where the dump tools keep it: program/&lt;n&gt;/ in the version folder in the
      * console's layout (program/&lt;n&gt;/program/ when a data content shares the index), program&lt;n&gt;/ beside the version's exefs/ and romfs/ in the flattened one
      * (updates/&lt;v&gt;/program1/, leading zeros allowed), and Yoink's switch2/updates/&lt;v&gt;/ and switch2/base/ (program 1); a one-version folder's own
-     * program&lt;n&gt;/ is the base's. null when none has it, and for a .nup, which holds program 0 only
+     * program&lt;n&gt;/ is the base's. null when none has it, and for a .nup (its programs: programSpec)
      */
     static File programDir(File dump, int n) {
         if (Nup.isNup(dump)) return null;
@@ -173,24 +173,23 @@ final class DumpLayout {
     /**
      * Program n &gt; 0 of an .nx (NX.md "Programs"), as programDir finds it in a folder: the package root of the newest version of program n that has its
      * exefs/main.npdm (&lt;file&gt;.nx:program&lt;n&gt;/update/&lt;v&gt;, …/base), else, in program 0's newest version that has it, its program&lt;n&gt;/ folder
-     * (&lt;file&gt;.nx:update/&lt;v&gt;/program&lt;n&gt;). In the .nx or the files beside it (Nup.companions). null when none has it, and for anything but an .nx
+     * (&lt;file&gt;.nx:update/&lt;v&gt;/program&lt;n&gt;). A .nup with several base packages (NUP.md "Programs") has the first form:
+     * &lt;file&gt;.nup:program&lt;n&gt;/base. null when none has it, and for any other dump. Reads this file only, never the files beside it: an .nx has no
+     * companions, and a .nup beside this one holds no program n of it (Nup.programs). MainActivity.launch asks on the UI thread (Edition.offered)
      */
     static String programSpec(File dump, int n) {
-        if (n <= 0 || !Nx.isNx(dump.getName())) return null;
+        if (n <= 0 || !Nup.hasPrograms(dump)) return null;
         try {
-            List<Nup> all = new ArrayList<>();
-            all.add(Nup.open(dump));
-            all.addAll(Nup.companions(dump));
-            for (int pass = 0; pass < 2; pass++) {   // program n's own packages first, else the program<n>/ folder in program 0's
+            Nup x = Nup.open(dump);
+            for (int pass = 0; pass < (Nx.isNx(dump.getName()) ? 2 : 1); pass++) {   // program n's own packages first, else (an .nx) the program<n>/ folder in program 0's
                 long best = -1;
                 String found = null;
                 String sub = pass == 0 ? "" : "program" + n;
-                for (Nup x : all)
-                    for (Nup.Pkg p : x.packages) {
-                        if (p.kind != Nup.BASE && p.kind != Nup.UPDATE || p.program != (pass == 0 ? n : 0)) continue;
-                        long v = p.kind == Nup.BASE ? 0 : p.version;
-                        if (v > best && isFile(x, p, (sub.isEmpty() ? "" : sub + "/") + "exefs/main.npdm")) { best = v; found = Nup.spec(x.file, p.selector(), sub); }
-                    }
+                for (Nup.Pkg p : x.packages) {
+                    if (p.kind != Nup.BASE && p.kind != Nup.UPDATE || p.program != (pass == 0 ? n : 0)) continue;
+                    long v = p.kind == Nup.BASE ? 0 : p.version;
+                    if (v > best && isFile(x, p, (sub.isEmpty() ? "" : sub + "/") + "exefs/main.npdm")) { best = v; found = Nup.spec(x.file, p.selector(), sub); }
+                }
                 if (found != null) return found;
             }
         } catch (IOException | RuntimeException e) {
@@ -377,6 +376,7 @@ final class DumpLayout {
     /** What {@link #find} found: the game and the version Prepare starts from with its modules' build IDs, or why there is none (error, a sentence) */
     static final class Found {
         String titleId, error;
+        int program;       // the program of the dump titleId is: 0, or n > 0 (a Switch 2 Edition's program 1)
         long version = -1;
         long build = -1;   // the profile's build row (its version key) whose build IDs the version's modules have: another number than version when the dump keeps that code under another version
         final Map<String, String> buildIds = new LinkedHashMap<>();   // module → its NSO build ID (64 hex digits)
@@ -398,13 +398,24 @@ final class DumpLayout {
      * main.npdm and a RomFS is taken (untested), with its modules' own build IDs. The rewriter then applies only what holds for any build (build-gated cuts and the
      * host's fixed addresses check the build ID), and the shaders are found by key
      */
-    static Found find(File dump, boolean anyBuild) {
+    static Found find(File dump, boolean anyBuild) { return find(dump, anyBuild, null); }
+
+    /**
+     * titleId: the program of the dump to prepare, by its title ID: the game itself (program 0) or a program n &gt; 0 beside it (a Switch 2 Edition's program 1,
+     * which has a pack of its own). null: the one its card is for (Pack.playableIdOf)
+     */
+    static Found find(File dump, boolean anyBuild, String titleId) {
         Found f = new Found();
-        f.error = find(f, dump, anyBuild);
+        f.error = find(f, dump, anyBuild, titleId);
         return f;
     }
 
-    private static String find(Found f, File dump, boolean anyBuild) {
+    /** The title ID Prepare works under for find's titleId: a program n &gt; 0 by its own, else the dump's (a card may still have the ID from before a Switch 2 update) */
+    static String wanted(File dump, String titleId) throws IOException {
+        return titleId == null ? Pack.playableIdOf(dump) : Profile.program(titleId) > 0 ? titleId : Pack.titleIdOf(dump);
+    }
+
+    private static String find(Found f, File dump, boolean anyBuild, String titleId) {
         String fn = dump.getName();
         boolean nup = Nup.isNup(dump);
         if (Nup.wrongCase(dump)) return fn + ": rename it so that its name ends in \"" + Nup.rightExt(fn) + "\" (lower case); the tools and the game read only that name.";
@@ -421,16 +432,17 @@ final class DumpLayout {
         }
         try {
             f.titleId = Pack.titleIdOf(dump);
+            String want = wanted(dump, titleId);
+            if (!want.equals(f.titleId)) {   // another program of the dump: its own package, against its own profile
+                f.titleId = want;
+                f.program = Profile.program(want);
+                return findProgram(f, dump, anyBuild);
+            }
         } catch (IOException e) {
             return e.getMessage();
         }
         Profile prof = Profile.of(f.titleId);
-        if (prof == null) {
-            // a dump whose program n > 0 this APK runs (Pack.playableIdOf) holds that program: Profile.missing's sentence for a Switch 1-only dump does not apply
-            String other;
-            try { other = Pack.playableIdOf(dump); } catch (IOException e) { other = f.titleId; }
-            return other.equals(f.titleId) ? Profile.missing(f.titleId, null) : Profile.notIncluded(f.titleId, null);
-        }
+        if (prof == null) return Profile.missing(f.titleId, null);
         Map<Long, Map<String, String>> builds = prof.buildMap();
         for (int i = have.size() - 1; i >= 0 && f.version < 0; i--) {
             long v = have.get(i);
@@ -472,17 +484,98 @@ final class DumpLayout {
         try {
             String id = npdmTitle(dump, v);
             if (!id.equals(f.titleId)) return where + " is of " + id + ", the game is " + f.titleId + ".";
-            if (nup) f.dlc = Nup.open(dump).of(Nup.ADDON).size();
+            f.dlc = addons(dump);
         } catch (IOException e) {
             return where + ": " + e.getMessage();
-        }
-        if (!nup) {
-            File[] dlc = new File(dump, "dlc").listFiles(File::isDirectory);
-            f.dlc = dlc == null ? 0 : dlc.length;
         }
         // the RomFS is this version's data (game.tsv romfs_check: a file line that differs between versions, where romfs_marker cannot tell)
         // (Try anyway: not checked, the rows are of the builds the profile lists)
         return f.untested ? null : RomfsCheck.check(prof, path(dump, v, "romfs"), f.buildIds.get("main"), f.build >= 0 ? f.build : v);   // named by the build's own version (BuildCheck.build)
+    }
+
+    /** find for program n &gt; 0 of a dump (f.titleId, f.program): its newest package (programDir, programSpec) against its own profile's builds, as pack_android.py --program takes it */
+    private static String findProgram(Found f, File dump, boolean anyBuild) throws IOException {
+        Profile prof = Profile.of(f.titleId);
+        if (prof == null) return Profile.missing(f.titleId, null);
+        String sel = "program/" + f.program, where = "program " + f.program + " of " + dump.getName(), id = Pack.programTitle(dump, f.program);
+        if (id == null) return dump.getName() + " does not hold " + prof.name + " (program " + f.program + "). Dump the game again with it.";
+        if (!id.equals(f.titleId)) return where + " is " + id + ", not " + f.titleId + ".";
+        Map<Long, Map<String, String>> builds = prof.buildMap();
+        for (Map.Entry<Long, Map<String, String>> row : builds.entrySet()) {
+            Map<String, String> ids = ids(dump, sel, row.getValue());
+            if (ids != null) { f.build = row.getKey(); f.buildIds.putAll(ids); break; }
+        }
+        if (f.build < 0) {
+            Map<String, String> ids = new LinkedHashMap<>();
+            for (String m : builds.isEmpty() ? List.of("main") : builds.values().iterator().next().keySet()) {
+                BuildCheck.Mod mod = BuildCheck.mod(dump, sel, m);
+                if (mod.exists()) ids.put(m, BuildCheck.nsoBuildId(mod.head(0x60), mod.label));
+            }
+            String main = ids.get("main");
+            if (main == null) return where + " has no exefs/main: the game files are incomplete.";
+            if (!anyBuild) {
+                f.otherBuild = true;
+                f.detail = "The dump's program " + f.program + " is main " + main.substring(0, 16) + "….\n" + prof.supported();
+                return "These game files hold another build of " + prof.name + " than this app supports (it supports " + prof.supportedShort()
+                        + "). Dump that version, or Try anyway: parts of the picture are likely to be missing, or it may not start or crash.";
+            }
+            f.untested = true;
+            f.buildIds.putAll(ids);
+        }
+        f.version = programVersion(dump, f.program);
+        // it mounts its own RomFS and program 0's
+        String romfs = programPath(dump, f.program, "romfs");
+        if (!hasFiles(romfs)) return where + " has no RomFS with files: the game files are incomplete.";
+        if (!hasRomfs(dump, newest(dump))) return dump.getName() + " has no RomFS with files of the game itself, which " + prof.name + " reads: the game files are incomplete.";
+        f.dlc = addons(dump);
+        return f.untested ? null : RomfsCheck.check(prof, romfs, f.buildIds.get("main"), f.build);
+    }
+
+    /** A path inside program n &gt; 0 of a dump, as the tools take it: in programDir's folder, else in programSpec's package. null when the dump has no program n */
+    static String programPath(File dump, int n, String sub) {
+        File d = programDir(dump, n);
+        if (d != null) return new File(d, sub).getPath();
+        String s = programSpec(dump, n);
+        return s == null ? null : s + "/" + sub;
+    }
+
+    /**
+     * The RomFS the shaders of program n are read from, as shader_split.py, shader_seed.py and shader_sample.py take it: the version's own; for n &gt; 0 a list (parted by
+     * shader_split.py's LIST_SEP) of program 0's newest, which program n mounts too, then its own, as pack_android.py --program splits. null when the dump has no program n
+     */
+    static String shaderRomfs(File dump, int program, long version) {
+        if (program <= 0) return path(dump, version, "romfs");
+        String own = programPath(dump, program, "romfs");
+        return own == null ? null : path(dump, newest(dump), "romfs") + "\u001f" + own;
+    }
+
+    /** The version of program n's package: its updates/&lt;version&gt;/ folder's or its update package's number, 0 for the base's (pack_android.py --program writes the same into pack.tsv) */
+    static long programVersion(File dump, int n) {
+        File d = programDir(dump, n);
+        String s = d == null ? programSpec(dump, n) : null;
+        if (d == null && s == null) return 0;
+        String in = d != null ? d.getPath().substring(dump.getPath().length()).replace(File.separatorChar, '/') : s.substring(s.lastIndexOf(':'));
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:/updates|[:/]update)/(\\d+)(?:/|$)").matcher(in);
+        return m.find() ? Long.parseLong(m.group(1)) : 0;
+    }
+
+    /** Whether a RomFS, a folder or a package's (programPath), has files */
+    private static boolean hasFiles(String romfs) {
+        File d = new File(romfs);
+        if (d.isDirectory()) return nonEmpty(d);
+        try {
+            Nup.At a = Nup.at(romfs);
+            return a != null && a.node != null && a.node.dir;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** How many add-ons (DLC) a dump holds */
+    private static int addons(File dump) throws IOException {
+        if (Nup.isNup(dump)) return Nup.open(dump).of(Nup.ADDON).size();
+        File[] dlc = new File(dump, "dlc").listFiles(File::isDirectory);
+        return dlc == null ? 0 : dlc.length;
     }
 
     /**
@@ -498,12 +591,15 @@ final class DumpLayout {
     }
 
     /** A version's modules' build IDs when they are all of this profile build row's, else null */
-    private static Map<String, String> ids(File dump, long v, Map<String, String> row) {
+    private static Map<String, String> ids(File dump, long v, Map<String, String> row) { return ids(dump, String.valueOf(v), row); }
+
+    /** The same of a version as BuildCheck.mod names it: a number, or "program/&lt;n&gt;" */
+    private static Map<String, String> ids(File dump, String v, Map<String, String> row) {
         Map<String, String> out = new LinkedHashMap<>();
         if (row.isEmpty()) return null;
         for (Map.Entry<String, String> m : row.entrySet()) {
             try {
-                BuildCheck.Mod mod = BuildCheck.mod(dump, String.valueOf(v), m.getKey());
+                BuildCheck.Mod mod = BuildCheck.mod(dump, v, m.getKey());
                 if (!mod.exists()) return null;
                 String id = BuildCheck.nsoBuildId(mod.head(0x60), mod.label);
                 if (!id.startsWith(m.getValue())) return null;

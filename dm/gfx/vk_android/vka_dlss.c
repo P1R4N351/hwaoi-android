@@ -183,6 +183,8 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
     float jsx = VKA_ENVF("DM_VK_DLSS_JX", 1), jsy = VKA_ENVF("DM_VK_DLSS_JY", 1);
     float jx = o->jitter[0] * jsx, jy = o->jitter[1] * jsy;
     const char *how = "";
+    int next_m = D.m, next_hc = D.hc, gsr_log = 0, fsr_log = 0;
+    float pending_sig[20] = {0};
     // The work size: the output's, or with DM_VK_DLSS_FIT=1 no larger than the display the user sees (one scale factor for both sides, so the output's shape is kept;
     // never below the input on either side, never above the output): a game that
     // names an output larger than the screen (Red Dead Redemption: 2560x1440 for a 1080p panel) then pays the output-size passes (GSR2's upscale, EASU, RCAS) at the
@@ -243,7 +245,7 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
             float sg = VKA_ENVF("DM_VK_GSR2_MV", 1), kfov = VKA_ENVF("DM_VK_GSR2_KFOV", 1), minlerp = VKA_ENVF("DM_VK_GSR2_MINLERP", 0.3f), hmin = VKA_ENVF("DM_VK_GSR2_HMIN", 0.1f);
             float hsmov = T.hsmov < 0 ? T.hscale : T.hsmov;
             float sig[20] = {sg, jsx, jsy, kfov, minlerp, hmin, (float)ti, sharp, 0, (float)cl, T.sfcap, T.vrej, T.vlo, T.vk, T.mvnear, T.boxmotw, T.bsmov, 0, 0, 0};
-            if (memcmp(sig, D.lsig, sizeof sig) || D.lmode != 3) { memcpy(D.lsig, sig, sizeof sig);
+            if (memcmp(sig, D.lsig, sizeof sig) || D.lmode != 3) { memcpy(pending_sig, sig, sizeof sig); gsr_log = 1;
                 VLOG("DLSS stand-in: GSR2 3-pass, tune %s (clarity %d; motw %.2f boxmotw %.2f bsmov %.2f hscale %.2f boxtol %.2f ramp %.0f..%.0f hcr %.0f sfcap %.0f vrej %.2f/%.2f/%.2f mvnear %.0f), RCAS %.0f, "
                      "signs: motion %+.0f, jitter x %+.0f y %+.0f; Kfov %.2f, min lerp %.2f, hmin %.2f",
                      T.name, cl, T.motw, T.boxmotw, T.bsmov, T.hscale, T.boxtol3, T.mlo, T.mhi, T.hcr, T.sfcap, T.vrej, T.vlo, T.vk, T.mvnear, sharp * 100, sg, jsx, jsy, kfov, minlerp, hmin); }
@@ -259,14 +261,14 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
             int m = D.m ^ 1;
             { VkImageView in[4] = {dv, cv, mv, dv}; VkSampler sm[4] = {D.ns, D.ns, D.ns, D.ns}; if (!dpass(cb, P_GCONV, in, sm, D.ycc.view, D.mda[m].view, &pc3, iw, ih)) return 0; }
             { VkImageView in[4] = {D.luma[m ^ 1].view, D.mda[m].view, D.ycc.view, D.mda[m ^ 1].view}; VkSampler sm[4] = {D.ns, D.ns, D.ns, D.ns}; if (!dpass(cb, P_GACT, in, sm, D.mdc.view, D.luma[m].view, &pc3, iw, ih)) return 0; }
-            D.m = m;
+            next_m = m;
             int cur = D.hc ^ 1; float area = (float)ww * wh / ((float)iw * ih), sr = area * area * area;
             struct { float rs[2], os[2], rr[2], orr[2], jit[2], scale[2], minlerp, reset; int32_t tm, tap9; float hmin, motw, boxtol, boxmotw, hscale, mlo, mrcp, hsmov, afmot, bsmov, hcr, mvnear, pad[4]; } pc1 = {
                 {(float)iw, (float)ih}, {(float)ww, (float)wh}, {1.0f / iw, 1.0f / ih}, {1.0f / ww, 1.0f / wh}, {jx, jy}, {(float)ww / iw, sr < T.sfcap ? sr : T.sfcap}, minlerp, rst, 1, 1,
                 hmin, T.motw, T.boxtol3, T.boxmotw, T.hscale, T.mlo, T.mhi > T.mlo ? 1.0f / (T.mhi - T.mlo) : 0.0f, hsmov, T.afmot, T.bsmov, T.hcr, T.mvnear, {0}};
             _Static_assert(sizeof pc1 == 128 && sizeof pc3 == 128, "push constants");
             { VkImageView in[4] = {D.h[D.hc].view, D.mdc.view, D.ycc.view, D.ycc.view}; VkSampler sm[4] = {D.ls, D.ls, D.ns, D.ns}; if (!dpass(cb, P_GUP, in, sm, D.h[cur].view, D.e.view, &pc1, ww, wh)) return 0; }
-            D.hc = cur;
+            next_hc = cur;
             how = "GSR2 3-pass + RCAS";
         }
     }
@@ -274,7 +276,8 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
         if (!wimg_get(cb, &D.t, iw, ih) || !wimg_get(cb, &D.e, ww, wh) || (!dv_out && !wimg_get(cb, &D.r, ww, wh))) return 0;
         vka_barrier(cb);
         float un = VKA_ENVF("DM_VK_DLSS_UNJITTER", 1);
-        if (D.lmode != 2 || D.lsig[8] != un || D.lsig[7] != sharp || D.lsig[1] != jsx || D.lsig[2] != jsy) { D.lsig[8] = un; D.lsig[7] = sharp; D.lsig[1] = jsx; D.lsig[2] = jsy;
+        if (D.lmode != 2 || D.lsig[8] != un || D.lsig[7] != sharp || D.lsig[1] != jsx || D.lsig[2] != jsy) {
+            pending_sig[8] = un; pending_sig[7] = sharp; pending_sig[1] = jsx; pending_sig[2] = jsy; fsr_log = 1;
             VLOG("DLSS stand-in: FSR 1 (EASU + RCAS %.0f), un-jitter x%.2f (jitter signs x %+.0f y %+.0f)", sharp * 100, un, jsx, jsy); }
         struct { int32_t size[2], base[2], tm; int32_t pad[27]; } pp = {{iw, ih}, {sx, sy}, 1, {0}};
         { VkImageView in[4] = {cv}; VkSampler sm[4] = {D.ns}; if (!dpass(cb, P_PREP, in, sm, D.t.view, VK_NULL_HANDLE, &pp, iw, ih)) return 0; }
@@ -303,6 +306,8 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
     if ((dv_out != VK_NULL_HANDLE) != D.ldirect || ww != D.lww || wh != D.lwh) { D.ldirect = dv_out != VK_NULL_HANDLE; D.lww = ww; D.lwh = wh;   // logged on a change of kind, not of texture
         VLOG("DLSS stand-in: work %dx%d for the %dx%d output (%s)", ww, wh, ow, oh,
              dv_out ? "RCAS writes the output texture" : ww == ow && wh == oh ? "a 1:1 blit into the output" : "DM_VK_DLSS_FIT: a linear blit stretches it to the output"); }
+    if (mode == 3) { D.m = next_m; D.hc = next_hc; if (gsr_log) memcpy(D.lsig, pending_sig, sizeof pending_sig); }
+    else if (fsr_log) { D.lsig[8] = pending_sig[8]; D.lsig[7] = pending_sig[7]; D.lsig[1] = pending_sig[1]; D.lsig[2] = pending_sig[2]; }
     D.lmode = mode; D.n++;
     if (D.n == 1 || (!(D.n & (D.n - 1)) && D.n <= 4096) || D.n % 18000 == 0)
         VLOG("DLSS stand-in (%s): %dx%d → %dx%d (work %dx%d), reset %u, jitter %.3f %.3f (%llu evaluations)", how, iw, ih, ow, oh, ww, wh, o->reset, o->jitter[0], o->jitter[1], (unsigned long long)D.n);

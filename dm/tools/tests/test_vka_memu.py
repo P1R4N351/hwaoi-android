@@ -71,7 +71,7 @@ uint atomicAdd(uint &u, uint v) { uint old = u; u += v; return old; }
 void atomicMax(uint &u, uint v) { u = max(u, v); }
 uint atomicCompSwap(uint &u, uint cmp, uint v) { uint old = u; if (old == cmp) u = v; return old; }
 struct { uint x; } gl_GlobalInvocationID, gl_WorkGroupID, gl_LocalInvocationID;
-uint s[64], a[36];
+uint s[128], a[36];
 void barrier() {}
 """ + body + "void setup()" + setup + "void dist()" + dist + r"""
 int main() {
@@ -124,6 +124,57 @@ int main() {
                            input=harness, text=True, check=True)
             subprocess.run([str(exe)], check=True)
 
+    @unittest.skipUnless(shutil.which('c++'), 'needs a C++ compiler')
+    def test_distribution_offsets(self):
+        # Execute the actual scan with a workgroup barrier, including partial
+        # blocks and carries across a bank reuse. No subgroup size assumption.
+        dist = (VKA / 'memu/memu_dist.comp').read_text().split('void main()', 1)[1]
+        harness = r"""
+#include "vka_memu_abi.h"
+#include <algorithm>
+#include <cassert>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+using std::min;
+using uint = unsigned;
+struct { uint first; } pc;
+struct Id { uint x; } gl_WorkGroupID;
+thread_local Id gl_LocalInvocationID;
+uint r[VKA_MEMU_REC_WORDS], a[200], s[128], total, arrived, epoch;
+std::mutex lock;
+std::condition_variable cv;
+void barrier() {
+    std::unique_lock<std::mutex> guard(lock);
+    uint before = epoch;
+    if (++arrived == 64) { arrived = 0; ++epoch; cv.notify_all(); }
+    else cv.wait(guard, [&]{ return epoch != before; });
+}
+void place(uint, uint n) { total = n; }
+void dist()""" + dist + r"""
+int main() {
+    r[VKA_MEMU_R_FLAGS] = VKA_MEMU_F_TASK;
+    r[VKA_MEMU_R_COUNTS] = 3;
+    for (uint n : {0, 1, 3, 32, 63, 64, 65, 127, 128, 193}) {
+        r[VKA_MEMU_R_NTASK] = n;
+        total = ~0u;
+        for (uint i = 0; i <= n; ++i) a[3+i] = i % 7;
+        std::thread lanes[64];
+        for (uint l = 0; l < 64; ++l)
+            lanes[l] = std::thread([l]{ gl_LocalInvocationID.x = l; dist(); });
+        for (auto &lane : lanes) lane.join();
+        uint sum = 0;
+        for (uint i = 0; i < n; ++i) { assert(a[3+i] == sum); sum += i % 7; }
+        assert(total == sum && a[3+n] == n % 7);
+    }
+}
+"""
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / 'scan'
+            subprocess.run(['c++', '-std=c++17', '-pthread', '-I', str(VKA), '-x', 'c++', '-', '-o', str(exe)],
+                           input=harness, text=True, check=True)
+            subprocess.run([str(exe)], check=True, timeout=30)
+
     @unittest.skipUnless(shutil.which('cc'), 'needs a C compiler')
     def test_batch_lifetime(self):
         # Run the recording code with a fake allocator and feedback arriving
@@ -160,17 +211,10 @@ static output *output_make(uint32_t words) {
 }
 enum { MEMU_BEGIN, MEMU_ADD, MEMU_SETUP, MEMU_TASK, MEMU_DIST, MEMU_MESH, MEMU_END };
 static struct { int rc_skip; } S;
-static int g_memu_cover, limit = 128, counts[7], g_memu_rc_on;
-static uint32_t g_memu_walk_max, g_memu_rc_left;
-static uint64_t g_memu_rc_fence;
-static int memu_cond(void) { return 0; }
-static uint64_t vka_done(void) { return 7; }
-static void memu_rc_clear(void) { g_memu_rc_on = 0; g_memu_rc_left = 0; g_memu_walk_max = 0; }
+static int g_memu_cover, limit = 128, counts[7];
 static int vka_memu_batch_limit(void) { return limit; }
-static int memu_walk(const uint8_t *p, int phase, int max, uint32_t *steps_out) {
-    (void)p;
+static int memu_walk(const uint8_t *p, int phase, int max) {
     if (phase < 0) return 1;
-    if (steps_out) *steps_out = 1;
     return counts[phase] = max < 8 ? max : 8;
 }
 static void vka_memu_batch(int phase, void *d, void *dw, void *p, int i, int bars) {
@@ -204,7 +248,7 @@ int main(void) {
 
     def test_switches_documented(self):
         env = (REPO / 'docs/env_switches.tsv').read_text()
-        for name in ('DM_VK_MESH_EMU', 'DM_VK_MESH_EMU_BAR', 'DM_VK_MESH_EMU_COND', 'DM_VK_MESH_EMU_MB'):
+        for name in ('DM_VK_MESH_EMU', 'DM_VK_MESH_EMU_MB'):
             self.assertRegex(env, r'(?m)^%s\t' % name)
 
 

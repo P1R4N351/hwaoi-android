@@ -15,6 +15,7 @@ def nxPlay = providers.gradleProperty('nxPlay').getOrElse('false') == 'true'
 // -PnxApp=<suffix> builds another test app, dev.nxnative.android.<suffix> ("Banana Native <suffix>", or -PnxLabel), beside the test app: one game's bring-up (-PnxApp=mkw) installs
 // without replacing the test app other agents run. It is a test app (saves-test/), with its own files folder (Android/data/dev.nxnative.android.<suffix>/files: env.txt, logs)
 def nxApp = providers.gradleProperty('nxApp').getOrElse('')
+def nxApplicationId = providers.gradleProperty('nxApplicationId').getOrElse('')
 def nxDevelopment = !nxLive && !nxPlay && !nxApp
 def experimental = nxDevelopment ? 'all' : providers.gradleProperty('nxExperimentalGames').getOrElse(nxLive ? 'all' : '')
 def nxExperimentalGames = experimental == 'all' ? [] : gameIds(experimental)
@@ -45,7 +46,6 @@ if (nxLive && !(signStore && signAlias && signPass && new File(signStore).isFile
 // -PnxMinSdk=31 lowers the APK's minSdk from 33 to 31 (Android 12/12L) for an experimental test build (internal android12 note); the default stays 33. Only 31..33 are accepted.
 def nxMinSdk = (providers.gradleProperty('nxMinSdk').getOrElse('33') as int)
 if (nxMinSdk < 31 || nxMinSdk > 33) throw new GradleException("nxMinSdk must be 31, 32 or 33, not $nxMinSdk")
-def nxApplicationId = providers.gradleProperty('nxApplicationId').getOrElse('')
 def nxLabel = providers.gradleProperty('nxLabel').getOrElse(nxApp ? "Banana Native $nxApp" : '')
 // The build tag the launcher shows over the game and in its main screen, and writes as the first line of each game log: branch@commit[+dirty] (no build time: the commit and the signer identify a build)
 def gitOut = { List<String> a -> try { providers.exec { commandLine(['git'] + a); ignoreExitValue = true }.standardOutput.asText.get().trim() } catch (Exception e) { '' } }
@@ -314,16 +314,22 @@ def aspectsOf = { String game -> tsvRows(game, 'aspect').findAll { it.size() > 1
 def cheatsOf = { String game -> tsvRows(game, 'cheats').isEmpty() ? '' : '1' }
 def timeOfDayOf = { String game -> tsvRows(game, 'time_of_day').any { it.size() > 1 && it[1].trim() == '1' } ? '1' : '' }   // the Game tab's Time of day row only for profiles whose day/night cycle follows the user clock
 def modsOf = { String game -> tsvRows(game, 'mods').any { it.size() > 1 && it[1].trim() == '1' } ? '1' : '' }   // Game settings › Mods (folders of replacement files over the RomFS; Mods.java)
-def touchMouseOf = { String game -> tsvRows(game, 'touch_mouse').any { it.size() > 1 && it[1].trim() == 'nmouse' } ? '1' : '' }   // game.tsv touch_mouse nmouse: Game settings and the in-game panel offer Touch input (Virtual gamepad / Mouse / Off; TouchControls.touchInput)
+def touchMouseOf = { String game -> ['nmouse': '1', 'joycon': '2'].get(tsvRows(game, 'touch_mouse').find { it.size() > 1 }?.getAt(1)?.trim()) ?: '' }   // game.tsv touch_mouse nmouse: Game settings and the in-game panel offer Touch input (Virtual gamepad / Mouse / Off; TouchControls.touchInput)
 def profileModeOf = { String game -> tsvRows(game, 'op_mode').isEmpty() ? '' : '1' }
 def highRateOf = { String game -> tsvRows(game, 'guest_vk').any { it.size() > 1 && it[1].trim().split(/\s+/).contains('high_rate') } ? '1' : '' }   // game.tsv guest_vk high_rate: the frame limit list adds 120 and 90 where the display has them (Prefs.paceCaps)
 // Whether Prepare has no shaders step for the game (Profile.noShaderStep): its shader_map.tsv has no rows, it says it has no NVN shaders (pack_android.py no_nvn_shaders: shader_note "no NVN
 // shaders", or vk_capture.tsv / gl_capture.tsv) and it has no shader_groups row, so shader_split.py has nothing to read and the pack has no shader library (Mewgenics, Hades): "1", or empty
 def noShaderStepOf = { String game -> new File(repo, "dm/games/$game/shader_map.tsv").isFile() && shaderKeysOf(game).isEmpty() && tsvRows(game, 'shader_groups').isEmpty()
         && (tsvRows(game, 'shader_note').any { it.drop(1).join(' ').toLowerCase().contains('no nvn shaders') } || ['vk_capture.tsv', 'gl_capture.tsv'].any { new File(repo, "dm/games/$game/$it").isFile() }) ? '1' : '' }
-def nxProfiles = nxGames.collect { g -> [g, nameOf(g).replaceAll(/[\t\n\\"]/, ' '), shaderTotalOf(g), shaderInputsOf(g), buildsOf(g), reqsOf(g), statusOf(g), deltaOf(g), stampOf(g), resolutionOf(g), romfsChecksOf(g), gpuTsOf(g), windowOf(g), decoupleOf(g), drsOf(g), fpsLimitOf(g), dlssOf(g), presentOnlyOf(g), stepsOf(g), tsvRows(g, 'mesh_vegetation_cut').isEmpty() ? '' : '1', optionsOf(g), sceneOf(g), presetsOf(g), skipLayersOf(g), recommendOf(g), variantsOf(g), presetFromOf(g), linkPlayOf(g), aspectsOf(g), timeOfDayOf(g), cheatsOf(g), modsOf(g), variantModsOf(g), fpsOwnOf(g), noShaderStepOf(g), touchMouseOf(g), highRateOf(g), profileModeOf(g)].join('\\t') }
+// Fast FP16 writes these two Mesa flag lists before the readiness probe. Carry the profile defaults it would otherwise replace.
+def fp16DefaultsOf = { String game ->
+    tsvRows(game, 'turnip_env').collectMany { it.drop(1).join(' ').tokenize() }
+        .findAll { it ==~ /(?:TU_DEBUG|FD_MESA_DEBUG)=[A-Za-z0-9_,.:+=-]+/ }.join(' ')
+}
+def nxProfiles = nxGames.collect { g -> [g, nameOf(g).replaceAll(/[\t\n\\"]/, ' '), shaderTotalOf(g), shaderInputsOf(g), buildsOf(g), reqsOf(g), statusOf(g), deltaOf(g), stampOf(g), resolutionOf(g), romfsChecksOf(g), gpuTsOf(g), windowOf(g), decoupleOf(g), drsOf(g), fpsLimitOf(g), dlssOf(g), presentOnlyOf(g), stepsOf(g), tsvRows(g, 'mesh_vegetation_cut').isEmpty() ? '' : '1', optionsOf(g), sceneOf(g), presetsOf(g), skipLayersOf(g), recommendOf(g), variantsOf(g), presetFromOf(g), linkPlayOf(g), aspectsOf(g), timeOfDayOf(g), cheatsOf(g), modsOf(g), variantModsOf(g), fpsOwnOf(g), noShaderStepOf(g), touchMouseOf(g), highRateOf(g), profileModeOf(g), fp16DefaultsOf(g)].join('\\t') }
 def lockOf = { String key -> def f = new File(repo, 'dm/gfx/tools/dmsh_chain.lock'); f.isFile() ? (f.readLines().find { it.startsWith(key + '\t') }?.split('\t')?.getAt(1) ?: 'unknown') : 'unknown' }
 
+def baseChain = defineOf('dm/gfx/nvn/dmsh_chain.h', 'DMSH_CHAIN')
 android {
     namespace = 'dev.nxnative.android'
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -332,8 +338,8 @@ android {
 
     defaultConfig {
         applicationId nxApplicationId ?: (nxLive ? 'dev.bananative.app' : nxPlay ? 'dev.nxnative.android.play' : nxApp ? "dev.nxnative.android.$nxApp" : 'dev.nxnative.android')
-        resValue 'string', 'app_name', nxLabel ? nxLabel : (nxLive && nxReleaseKind == 'preview' ? 'Banana Native Preview' :
-                (nxPlay || nxLive ? 'Banana Native' : nxApp ? "Banana Native $nxApp" : 'Banana Native test'))
+        resValue 'string', 'app_name', nxLive && nxReleaseKind == 'preview' ? 'Banana Native Preview' :
+                (nxPlay || nxLive ? 'Banana Native' : nxApp ? nxLabel : 'Banana Native test')
         minSdk nxMinSdk
         targetSdk 35
         versionCode nxVersionCode
@@ -356,7 +362,7 @@ android {
         // The public release (dev.bananative.app) alone checks Forgejo for a newer release at start (Updater; a test app only through its update.txt)
         buildConfigField 'boolean', 'NX_LIVE', "$nxLive"
         // The shader library the host loads: <pack>/shaders/v-<DMSH_VK_CHAIN>/dmsh_vk.lib (vka_shader.c); the launcher checks a pack has it before starting the game
-        buildConfigField 'String', 'NX_DMSH_CHAIN', "\"${defineOf('dm/gfx/nvn/dmsh_chain.h', 'DMSH_CHAIN')}\""
+        buildConfigField 'String', 'NX_DMSH_CHAIN', "\"${baseChain}\""
         buildConfigField 'String', 'NX_DMSH_VK_CHAIN', "\"${defineOf('dm/gfx/nvn/dmsh_chain_vk.h', 'DMSH_VK_CHAIN')}\""
         // Its ABI: a library of another version with it plays while the shader update makes this version's (ShaderLibs.playable, as vka_shader.c lib_load)
         buildConfigField 'String', 'NX_DMSH_VK_ABI', "\"${defineOf('dm/gfx/nvn/dmsh_chain_vk.h', 'DMSH_VK_ABI')}\""
@@ -603,7 +609,7 @@ if (nxPackEngine == 'native') {
             }
             def archive = toolsZip.get().archiveFile.get().asFile
             def tool = new File(repo, 'dm/gfx/tools/xlate_tree.py')
-            def p = new ProcessBuilder(nxPython, tool.path, '--check-archive', archive.path).redirectErrorStream(true).start()
+            def p = new ProcessBuilder(nxPython, tool.path, '--check-archive', archive.path, baseChain).redirectErrorStream(true).start()
             def out = p.inputStream.text.trim()
             if (p.waitFor() != 0) throw new GradleException("The bundled shader translator tools do not match the checked translator:\n$out")
             logger.lifecycle(out)

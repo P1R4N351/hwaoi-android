@@ -61,7 +61,8 @@ double vka_env_slow(vka_envc *c, const char *key, double def) {
 }
 
 // Switches read once (at start, or when a device object is made): a live change is logged as taking effect at the next start
-static const char *const g_restart[] = {"DM_VK_DISP_OBJ", "DM_VK_VRS", "DM_VK_VALIDATE", "DM_VK_HOSTMEM", "DM_VK_OBJCOUNT", "DM_VK_DRIVER", "DM_VK_HOOKDIR", "DM_VK_PLACED", "DM_VK_PREFAULT", "DM_VK_PCACHE", "DM_VK_GUEST_FPCR", "DM_VK_GUEST_MAILBOX", "DM_VK_GUEST_RESOLVE", "DM_VK_GUEST_ALIGN_UPLOADS", "DM_VK_GUEST_CB_RECLAIM", "DM_VK_GUEST_PCACHE", "DM_VK_GUEST_PDEDUP", "DM_VK_GUEST_HIGH_RATE", "DM_VK_SHLIB", "DM_VK_SHLIB_CHECK", "DM_VK_SUB_SLOTS", "DM_VK_KILL_DEMOTE", "DM_VK_GS_CLAIM", "DM_VK_GS_FILL", "DM_VK_SUBGROUP_PIN", "DM_VK_GPL", "DM_VK_MESH", "DM_VK_SUBGROUP_GS", "DM_VK_SHUFFLE_LDS", "DM_VK_HALF_BCAST", "DM_VK_ONE_LANE", "DM_VK_ONE_LANE_BASE", "DM_VK_ADPF", "DM_VK_ADPF_PIPELINE", "DM_VK_NANSCAN",
+static const char *const g_restart[] = {"DM_VK_DISP_OBJ", "DM_VK_VRS", "DM_VK_VALIDATE", "DM_VK_HOSTMEM", "DM_VK_OBJCOUNT", "DM_VK_DRIVER", "DM_VK_HOOKDIR", "DM_VK_PLACED", "DM_VK_PREFAULT", "DM_VK_PCACHE", "DM_VK_GUEST_FPCR", "DM_VK_GUEST_MAILBOX", "DM_VK_GUEST_RESOLVE", "DM_VK_GUEST_ALIGN_UPLOADS", "DM_VK_GUEST_CB_RECLAIM", "DM_VK_GUEST_PCACHE", "DM_VK_GUEST_PDEDUP", "DM_VK_GUEST_HIGH_RATE", "DM_VK_SHLIB", "DM_VK_SHLIB_CHECK", "DM_VK_SUB_SLOTS", "DM_VK_KILL_DEMOTE", "DM_VK_GS_CLAIM", "DM_VK_GS_FILL", "DM_VK_VS_CBUF_LOAD", "DM_VK_SUBGROUP_PIN", "DM_VK_GPL", "DM_VK_MESH", "DM_VK_SUBGROUP_GS", "DM_VK_SHUFFLE_LDS", "DM_VK_HALF_BCAST", "DM_VK_ONE_LANE", "DM_VK_ONE_LANE_BASE", "DM_VK_ADPF", "DM_VK_ADPF_PIPELINE", "DM_VK_NANSCAN",
+                                        "DM_VK_PIPELINE_DISK",
                                         "DM_VK_NANSCAN_STEP", "DM_VK_NANSCAN_DRAWS", "DM_VK_NANSCAN_SERIAL", "DM_VK_NANSCAN_FS", "DM_VK_WORKER",
                                         "DM_VK_WORKER_FRAMES", "DM_VK_TEST_HANG", "DM_LSFG_DLL", "DM_FPS", "NXHOST_VK_SELFTEST", "DM_CTL", "DM_VK_PREWARM", "DM_VK_PREWARM_MAX", "DM_VK_PREWARM_FILE", "DM_VK_PREWARM_ORDER", "DM_VK_PREWARM_HEAVY_LANES", "DM_VK_LC_GLOBAL",
                                         "DM_VK_PSO_ASYNC", "DM_VK_SPV_OVERRIDE", "DM_VK_TL_HOST", "DM_VK_XFB", "DM_VK_KGSL_PERF", "DM_VK_ZSHARE_LINEAR", NULL};
@@ -69,8 +70,8 @@ static const char *const g_restart[] = {"DM_VK_DISP_OBJ", "DM_VK_VRS", "DM_VK_VA
 static const char *const g_live[] = {"DM_VK_PICTURE_ASPECT", "DM_VK_SWAP_RB", "DM_VK_BIND_LOG", "DM_VK_SKIP_FS", "DM_VK_MESH_SKIP", "DM_VK_BISECT", "DM_VK_DRAW_SKIP_KEY", "DM_VK_DISPATCH_SKIP", "DM_VK_DISPATCH_SKIP_KEY",
                                      "DM_VK_DRAW", "DM_VK_VRS_COARSE", "DM_VK_VRS_RATE", "DM_VK_VRS_PASSES", "DM_VK_STATS", "DM_VK_HANG_S", "DM_VK_HANG_EXIT", "DM_VK_FRAME_RATE", "DM_VK_FRAME_RATE_HOLD", "DM_VK_PCACHE_SAVE_S", "DM_VK_PCACHE_PACE", "DM_VK_PCACHE_SAVE_SLOW_S", "DM_VK_PSO_WAIT_MS", "DM_VK_PSO_WAIT_FRAME_MS", "DM_VK_CS_WAIT_MS", "DM_VK_GPL_GIVEUP", "DM_VK_GPL_PROBE", "DM_VK_PREWARM_KEEP", "DM_VK_PRETRANSFORM", "DM_VK_FSR", "DM_VK_FSR_SHARP", "DM_VK_TEX_TRACK",
                                      "DM_VK_CHUNK", "DM_VK_PASS_CLEARS", "DM_VK_DS_CLEAR_PASS", "DM_VK_PASS_KEEP", "DM_VK_DYN_FILTER", "DM_VK_PROF", "DM_VK_ROWS", "DM_VK_SYNCLOG", "DM_VK_UBWC", "DM_VK_IMG_UPGRADE", "DM_VK_DONE_LAST", "DM_VK_AFF_REPLAY", "DM_VK_AFF_ALL",
-                                     "DM_VK_NANSCAN_DUMP", "DM_VK_TEX_STATS", "DM_VK_TEX_STATS_LINES", "DM_VK_TEX_STATS_DRAWS", "DM_VK_TEX_STATS_TABLE", "DM_VK_RT_LOG", "DM_VK_RT_LOG_LINES", "DM_VK_VB_FILTER", "DM_VK_ENC_BATCH", "DM_VK_ENC_SPIN", "DM_VK_BAR_KEEP", "DM_VK_BAR_SCOPED", "DM_VK_UB_DEFER_OUTSIDE", "DM_VK_DRV_MEMO", "DM_VK_PUSH_DELTA", "DM_VK_UPLOAD_MT", "DM_VK_UPLOAD_MT_MIN",
-                                     "DM_VK_MESH_EMU_BAR", "DM_VK_MESH_EMU_COND",
+                                     "DM_VK_NANSCAN_DUMP", "DM_VK_TEX_STATS", "DM_VK_TEX_STATS_FULL", "DM_VK_TEX_STATS_LINES", "DM_VK_TEX_STATS_DRAWS", "DM_VK_TEX_STATS_TABLE",
+                                     "DM_VK_RT_LOG", "DM_VK_RT_LOG_LINES", "DM_VK_VB_FILTER", "DM_VK_ENC_BATCH", "DM_VK_ENC_SPIN", "DM_VK_BAR_KEEP", "DM_VK_BAR_SCOPED", "DM_VK_UB_DEFER_OUTSIDE", "DM_VK_DRV_MEMO", "DM_VK_PUSH_DELTA", "DM_VK_UPLOAD_MT", "DM_VK_UPLOAD_MT_MIN",
                                      "DM_LSFG", "DM_LSFG_MULT", "DM_LSFG_TARGET", "DM_LSFG_FLOW", "DM_VK_DISPATCH_ORDER",
                                      "DM_VK_NDSR", "DM_VK_NDSR_SHARP", "DM_VK_NDSR_INPUT", "DM_VK_PRESENT_NEAREST", "DM_VK_PRESENT_SCALE", NULL};   // (the Upscaler: the in-game panel sends the first, second and fourth; Screen scaling the last)
 static int in(const char *const *t, const char *k) { for (; *t; t++) if (!strcmp(*t, k)) return 1; return 0; }
@@ -103,6 +104,7 @@ static void apply(void) {
     }
     pthread_mutex_unlock(&g_emu);
     atomic_fetch_add(&vka_env_gen, 1);
+    for (int i = 0; i < n; i++) vka_scan_trigger(p[i].key);
     (void)pre;   // the present reads DM_VK_PRETRANSFORM through VKA_ENV and makes a new swapchain when it changed (vka_present.c)
     if (lsfg) { nxhost_framegen_set(lsfg_int("DM_LSFG", 0) != 0, lsfg_int("DM_LSFG_MULT", 2), lsfg_int("DM_LSFG_TARGET", 0), lsfg_int("DM_LSFG_FLOW", 75));
                 nxhost_framegen_quality(lsfg_int("DM_LSFG_QUALITY", 0) != 0); }
@@ -156,6 +158,7 @@ static void stats_line(uint64_t f) {
 }
 void vka_ctl_frame(uint64_t f) {   // mtl_set_frame: frame f begins
     snap(&g_rec[f % NREC], f);
+    vka_scan_frame(f);
     long c = atomic_load_explicit(&g_capture, memory_order_relaxed);
     if (c > 0) { if (!g_cap_from) { g_cap_from = f; g_cap_to = f + (uint64_t)c; VLOG("ctl: capture of frames %llu-%llu begins", (unsigned long long)f, (unsigned long long)(g_cap_to - 1)); } atomic_store(&g_capture, 0); }
     if (g_cap_from && f >= 9 && f - 9 >= g_cap_from) {   // GPU time is in 8 frames late
@@ -169,10 +172,13 @@ void vka_ctl_frame(uint64_t f) {   // mtl_set_frame: frame f begins
 // The present thread copies the window texture's crop into a host-visible buffer in the present's command buffer (vka_ctl_shot_record), waits for that submission and hands the
 // texels to a thread that writes the PNG (zlib, the NDK's)
 static pthread_mutex_t g_smu = PTHREAD_MUTEX_INITIALIZER;
-static char g_shot_path[1024]; static _Atomic int g_shot_want;
+// The requests not recorded yet, under g_smu: one for a file (the latest) and one for the shader scan, apart, so that neither takes the other's place. The recording takes
+// one request whole into g_rec_shot, and the finished copy goes where that one says, whatever was asked for meanwhile
+static int g_file_want; static char g_file_path[1024]; static uint32_t g_scan_want;   // g_scan_want: the scan's request number, 0 = none
+static _Atomic int g_shot_want;   // one of them waits: the present's check without the lock
 static VkBuffer g_sbuf; static VkDeviceMemory g_smem; static void *g_smap; static VkDeviceSize g_ssize;
 int vka_present_origin_ll(void);   // vka_present.c: the presented frame is stored bottom-up
-static struct { int on, w, h, fmt, flip; uint64_t frame; } g_rec_shot;
+static struct { int on, w, h, fmt, flip; uint64_t frame; uint32_t scan; char path[1024]; } g_rec_shot;   // present thread only; scan: the scan request it answers, 0 = the file at path
 static char g_ctl_dir[1024];
 static void ctl_dir(void) {
     if (g_ctl_dir[0]) return;
@@ -180,7 +186,18 @@ static void ctl_dir(void) {
     char *s = strrchr(g_ctl_dir, '/'); if (s) *s = 0;
 }
 void dm_gfx_shot_at(long k, const char *path) {   // the Mac's "shot <path>" too (k: frames ahead; the next frame here)
-    (void)k; pthread_mutex_lock(&g_smu); snprintf(g_shot_path, sizeof g_shot_path, "%s", path ? path : ""); pthread_mutex_unlock(&g_smu); atomic_store(&g_shot_want, 1);
+    (void)k; pthread_mutex_lock(&g_smu); snprintf(g_file_path, sizeof g_file_path, "%s", path ? path : ""); g_file_want = 1; atomic_store(&g_shot_want, 1); pthread_mutex_unlock(&g_smu);
+}
+void vka_ctl_shot_scan(uint32_t id) {   // the next frame for the shader scan: vka_scan_shot gets it with this number (not 0)
+    pthread_mutex_lock(&g_smu); g_scan_want = id; atomic_store(&g_shot_want, 1); pthread_mutex_unlock(&g_smu);
+}
+static void shot_take(void) {   // the request this present records, into g_rec_shot: a file's first, the scan's at the next present
+    pthread_mutex_lock(&g_smu);
+    g_rec_shot.scan = 0; g_rec_shot.path[0] = 0;
+    if (g_file_want) { snprintf(g_rec_shot.path, sizeof g_rec_shot.path, "%s", g_file_path); g_file_want = 0; }
+    else { g_rec_shot.scan = g_scan_want; g_scan_want = 0; }
+    atomic_store(&g_shot_want, g_scan_want != 0);
+    pthread_mutex_unlock(&g_smu);
 }
 static int shot_buf(VkDeviceSize n) {
     if (g_ssize >= n) return 1;
@@ -207,7 +224,7 @@ static int shot_bpp(VkFormat f) {
 void vka_ctl_shot_record(VkCommandBuffer cb, vka_img *im, VkFormat fmt, int cx, int cy, int cw, int ch) {   // present thread, before vkEndCommandBuffer
     g_rec_shot.on = 0;
     if (!atomic_load_explicit(&g_shot_want, memory_order_relaxed) || !im || !im->inited) return;
-    atomic_store(&g_shot_want, 0);
+    shot_take();
     if (!fmt) fmt = im->f.vk;   // the window texture's format (vka_present.c present_fmt): the copy gives the bits, read in that format
     int bpp = shot_bpp(fmt);
     if (!bpp || im->samples != 1 || im->aspect != VK_IMAGE_ASPECT_COLOR_BIT) { VLOG("ctl: screenshot: the window texture's format %d is not one the writer takes (RGBA8, BGRA8, RGB10A2, RGBA16F)", im->f.vk); return; }
@@ -279,10 +296,9 @@ void vka_ctl_shot_done(VkFence fence) {   // present thread, after the present's
         }
     }
     j->rgb = rgb; j->w = w; j->h = h; j->frame = g_rec_shot.frame;
-    pthread_mutex_lock(&g_smu);
-    if (g_shot_path[0]) snprintf(j->path, sizeof j->path, "%s", g_shot_path);
+    if (g_rec_shot.scan) { vka_scan_shot(g_rec_shot.scan, rgb, w, h); free(rgb); free(j); return; }
+    if (g_rec_shot.path[0]) snprintf(j->path, sizeof j->path, "%s", g_rec_shot.path);
     else { ctl_dir(); snprintf(j->path, sizeof j->path, "%s/ctl-shot-%llu.png", g_ctl_dir, (unsigned long long)j->frame); }
-    pthread_mutex_unlock(&g_smu);
     pthread_t th; if (pthread_create(&th, NULL, shot_main, j)) { free(rgb); free(j); return; }
     pthread_detach(th);
 }

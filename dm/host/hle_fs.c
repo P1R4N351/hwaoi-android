@@ -1117,11 +1117,12 @@ HLE_FORCE("_ZN2nn2fs15GetSaveDataSizeEPlS1_RKNS_7account3UidE", "fsp-srv; save d
 }
 // The largest account save data the game may extend to (Octopath Traveler 0, SDK 19: Unreal's save system asks before its first save, about 13 minutes in; the SDK's version read the
 // fsp-srv object the host never made, SIGSEGV at GetSaveDataSizeMax+0xbc): UserAccountSaveDataSizeMax / JournalSizeMax (s64 at 0x3148 / 0x3150, clamped >= base), else
-// UserAccountSaveDataSize / JournalSize (0x3080 / 0x3088) when the title declares no separate max, else 256 MB data + 64 MB journal
+// zeroes when only the base is declared. ExtendSaveData still uses the base as its limit when there is no separate max.
 HLE_FORCE("_ZN2nn2fs18GetSaveDataSizeMaxEPlS1_", "fsp-srv; largest save data size from control.nacp", Result, h_fs_SaveSizeMax, int64_t *size, int64_t *journal) {
     int64_t s = 0, j = 0;
     int m = save_size_nacp_max(0, &s, &j);
-    const char *from = m == 1 ? "the control data's max" : m == 0 ? "the control data's base size" : "no control data: 256 MB / 64 MB";
+    const char *from = m == 1 ? "the control data's max" : m == 0 ? "no separate maximum" : "no control data: 256 MB / 64 MB";
+    if (!m) s = j = 0;
     if (m < 0) { s = SAVE_FALLBACK_SIZE; j = SAVE_FALLBACK_JOURNAL; }
     if (size) *size = s;
     if (journal) *journal = j;
@@ -1572,8 +1573,9 @@ HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", 
             dm_guest_write_prepare(buf, sz);
             memcpy(buf, src + off, sz);
             nup_z_put(m, x->a);
-            *out = sz; fs_stat_note(1, f0, sz);
-            return RES_OK;
+            // Keep compressed entries in the same read trace as raw and
+            // block-compressed entries, including the optional content hash.
+            got = sz; nxdone = 1; fst0 = f0;
         }
     }
     if (!nxdone) fst0 = now_ns();
@@ -2598,5 +2600,45 @@ void dm_bcat_prepare_local_gifts(module_t *m) {
     __builtin___clear_cache((char *)code, (char *)code + sizeof completed);
     g_bcat_local_gifts = 1;
     LOG("BCAT: local Mystery Gift is available");
+}
+#endif
+
+#if PLAT_ANDROID || defined(DM_TEST_DUO_ROM)
+// Resolve the game's actual RomFS mount (the SDK lets the game choose its name).
+// Opening through the same file service preserves overlays and compressed containers.
+size_t dm_duo_rom(const char *path, uint64_t offset, void *out, size_t count) {
+    char dir[1024], guest[4200] = "";
+    const char *root = envdir("DM_ROMFS", "romfs", dir, sizeof dir);
+    // Multi-program editions can mount their base game's assets separately.
+    // Only match a configured, currently mounted read-only program directory.
+    if (path && !strncmp(path, "program0:/", 10)) {
+        root = getenv("DM_ROMFS_PROGRAM_0");
+        if (!root || !*root) return 0;
+        path += 10;
+    }
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < g_nmnt; ++i) {
+        mount_t *m = &g_mnt[i];
+        if (m->ro && !m->released && !strcmp(m->dir, root)) {
+            snprintf(guest, sizeof guest, "%s:/", m->name);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (!path) return !!*guest;
+    if (!strncmp(path, "romfs:", 6)) path += 6;
+    while (*path == '/') ++path;
+    if (!*guest || !*path || strpbrk(path, ":\\") || strstr(path, "..") || strlen(path) > 4096 || count > (64u << 20)) return 0;
+    strlcat(guest, path, sizeof guest);
+    uint64_t h;
+    if (h_fs_OpenFile(&h, guest, MODE_READ)) return 0;
+    int64_t size;
+    size_t got = 0;
+    if (!h_fs_GetFileSize(&size, h) && size >= 0) {
+        if (!out) got = size;
+        else if (offset < size && h_fs_ReadFile(&got, h, offset, out, count)) got = 0;
+    }
+    h_fs_CloseFile(h);
+    return got;
 }
 #endif

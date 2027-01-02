@@ -426,6 +426,13 @@ CPU video exposes two indices while keeping 16 decoded slots. Other modes expose
 - **Found on:** [Xenoblade Chronicles X: Definitive Edition - Nintendo Switch 2 Edition](../../dm/games/0400453019AA8001/README.md): the movie after New Game, in every build (the user's report: frozen in its first seconds or later, the pause menu brings it back).
 - **Open:** the replay after a failure decodes every packet since the stream's key frame at once (600 packets here: about 7 s on libvpx), which leaves the pictures behind the sound for good in a 4K stream; a stream whose key frames are far apart could keep fewer pictures back. When the pictures are more than the room the decoder has at the hand-over, the extra ones are dropped (`more pictures to give again than the host holds`: 2 here). `nn::movie` decoders (`hle_movie.c`) still decode VP9 on libvpx.
 
+### AVC conversion falls behind at 1080p60 on Android
+
+- **Symptom:** A 60 fps AVC movie falls behind the sound even when the host allows 60 presents a second. The decoder reports few or no pictures ready after each acquisition.
+- **Cause:** For native RGBA textures, `mavc_take` converted NV12 one pixel at a time into a temporary buffer and then copied the entire picture into the output slot. At 1920×1080 this allocated and copied another 8.3 MB per picture on the decoder thread.
+- **Fix:** Convert directly into the output slot using its stride and the smaller of the source and destination widths. On ARM64, `nx_nv12_to_rgba` converts eight pixels at a time with NEON, retaining the scalar path's 16.16 coefficients and rounding. `t_android_av` compares the vector output and tail with scalar pairs for both colour matrices and ranges.
+- **Found on:** [Metroid Prime 4: Beyond](../../dm/games/010019A01E2F2000/README.md#found-on-this-game).
+
 ### Movie pictures converted to RGBA on one thread (Android)
 
 - **Symptom:** (Android) a large movie plays slower than its picture rate and its sound cuts in and out, while the game holds 60 fps and the decoder keeps up. With `DM_CODEC_STATS=1` the `[codec] VP9 decoder N` lines show packets decoded in 6-7 ms and 12 decoded pictures always waiting, but the game taking a picture every 17 ms with about 60 gaps of 38 ms in 5 s; the `[movie]` lines give `10.00 s of pictures in 12.7 s`. A CPU profile of the game puts the game's movie thread at 89 % in `md_rgba`.
@@ -478,3 +485,10 @@ CPU video exposes two indices while keeping 16 decoded slots. Other modes expose
 - **Cause:** Dispatching decoding to a worker still leaves setup and logging on a guest stack as small as 4 KiB.
 - **Fix:** Route the external movie hooks through HLE_FORCE_BIG.
 - **Found on:** The Binding of Isaac ending movies upstream.
+
+### AAC stays silent after an Android decoder refusal
+
+- **Symptom:** A movie has no sound even after playback restarts.
+- **Cause:** A failed decoder open suppressed attempts for the entire object lifetime.
+- **Fix:** Track refusal independently of diagnostics. Flush, Reset and Stop end the stream under the decoder lock, allowing a new open on the next stream.
+- **Found on:** [Asterwake Android playback tests](https://github.com/Link-248/asterwake/commit/0ab48154a). The local reset regression runs in `t_movie_avc`.
